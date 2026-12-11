@@ -125,17 +125,30 @@ def semgrep(project, packs, cfg, raw_dir, offline):
         configs += list(registry or [])
     if not configs:
         return {"status": "skipped", "note": "no rules for loaded packs"}, []
-    cmd = [exe, "scan", "--json", "--metrics=off", "--quiet", "--disable-version-check", "--timeout", "30"]
-    for c in configs:
-        cmd += ["--config", c]
-    for pat in DEFAULT_EXCLUDES + list(cfg.get("exclude") or []):
-        cmd += ["--exclude", pat.rstrip("/*") if pat.endswith("/**") else pat]
-    cmd.append(".")
-    code, out, err = run_cmd(cmd, project, 1200)
+
+    def run(cfgs):
+        cmd = [exe, "scan", "--json", "--metrics=off", "--quiet", "--disable-version-check", "--timeout", "30"]
+        for c in cfgs:
+            cmd += ["--config", c]
+        for pat in DEFAULT_EXCLUDES + list(cfg.get("exclude") or []):
+            cmd += ["--exclude", pat.rstrip("/*") if pat.endswith("/**") else pat]
+        cmd.append(".")
+        code, out, err = run_cmd(cmd, project, 1200)
+        try:
+            return json.loads(out), out, err
+        except (TypeError, ValueError):
+            return None, out, err
+
+    data, out, err = run(configs)
+    fallback = ""
+    local = [c for c in configs if os.path.isdir(c)]
+    if data is None and local and len(local) < len(configs):
+        # registry fetch failed (no network, proxy, sandbox): keep the local rules
+        data, out, err2 = run(local)
+        fallback = "registry rules unavailable, ran local rules only"
+        err = err2 or err
     write_text(os.path.join(raw_dir, "semgrep.json"), out or "")
-    try:
-        data = json.loads(out)
-    except ValueError:
+    if data is None:
         return {"status": "failed", "note": (err or "no JSON output").strip()[-300:]}, []
     findings = []
     for r in data.get("results", []):
@@ -182,8 +195,10 @@ def semgrep(project, packs, cfg, raw_dir, offline):
         findings.append(f)
     errs = [e.get("message", "")[:200] for e in data.get("errors", []) if e.get("level") == "error"]
     status = {"status": "ran", "findings": len(findings), "configs": configs}
+    if fallback:
+        status["note"] = fallback
     if errs:
-        status["note"] = "%d rule/parse errors (see raw/semgrep.json)" % len(errs)
+        status["note"] = "; ".join(filter(None, [status.get("note"), "%d rule/parse errors (see raw/semgrep.json)" % len(errs)]))
     return status, findings
 
 
