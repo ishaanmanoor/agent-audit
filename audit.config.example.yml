@@ -38,7 +38,8 @@ live:
   production_hosts: []       # e.g. [example.com, api.example.com]
 
   # Test accounts for cross-user checks. Use throwaway accounts on staging only.
-  # Values can be literal or env:VAR_NAME to read from the environment (preferred).
+  # Values can be literal or env:AUDIT_NAME to read an AUDIT_* environment variable.
+  # Only AUDIT_* names are allowed, so a config committed to a repo cannot read other secrets.
   # token: sent as "Authorization: Bearer <token>". headers: any other auth headers.
   # email/password: used by the Supabase probe to sign in.
   accounts: []

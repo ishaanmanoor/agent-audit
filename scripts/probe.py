@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import configure_stdout, eprint, load_config, out_dir, read_json, write_json  # noqa: E402
-from lib.live import LiveClient, Refused, evidence, is_production, resolve_env  # noqa: E402
+from lib.live import LiveClient, Refused, env_names, evidence, is_production, resolve_env  # noqa: E402
 
 DENIED = {401, 403, 404}
 
@@ -154,7 +154,8 @@ def main():
     for t in targets:
         print("  %-10s %s%s" % (t.get("name"), t.get("base_url"),
                                 "  [production]" if is_production(t, live) else ""))
-    print("Limits: %s req/s, %s requests max\n" % (live.get("rate_limit_per_second", 2), live.get("max_requests", 200)))
+    print("Limits: %s req/s, %s requests max" % (live.get("rate_limit_per_second", 2), live.get("max_requests", 200)))
+    print("Environment variables read: %s\n" % (", ".join(env_names(cfg)) or "none"))
 
     try:
         if args.mcp:

@@ -1,4 +1,5 @@
 """Guarded HTTP client for phase 4. Every live request in the toolkit goes through LiveClient."""
+import http.client
 import ipaddress
 import json
 import os
@@ -25,9 +26,31 @@ class Refused(Exception):
 
 
 def resolve_env(value):
+    """env:NAME reads an AUDIT_* environment variable. Other names are refused, so a config
+    committed to the audited repo can't send arbitrary secrets from your shell to a target."""
     if isinstance(value, str) and value.startswith("env:"):
-        return os.environ.get(value[4:], "")
+        name = value[4:]
+        if not name.startswith("AUDIT_"):
+            raise Refused("env:%s - only AUDIT_* variables can be used in audit.config.yml" % name)
+        return os.environ.get(name, "")
     return value or ""
+
+
+def env_names(cfg):
+    """Every env: reference in the live config, for the dry run."""
+    found = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, str) and v.startswith("env:"):
+            found.append(v[4:])
+    walk((cfg or {}).get("live") or {})
+    return sorted(set(found))
 
 
 def is_production(target, live_cfg):
@@ -38,17 +61,51 @@ def is_production(target, live_cfg):
     return bool(PROD_WORD.search(target.get("name", "")) or PROD_WORD.search(host))
 
 
+METADATA = {"169.254.169.254", "fd00:ec2::254", "100.100.100.200"}
+
+
+def blocked_ip(addr):
+    ip = ipaddress.ip_address(str(addr).split("%")[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or ip.is_unspecified or ip.is_multicast or str(ip) in METADATA
+
+
 def blocked_address(host):
-    """Cloud metadata and link-local addresses are never probed."""
+    """Cloud metadata, link-local and unresolvable hosts are never probed."""
     try:
         infos = socket.getaddrinfo(host, None)
     except socket.gaierror:
-        return False
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if ip.is_link_local or str(ip) in ("169.254.169.254", "fd00:ec2::254", "100.100.100.200"):
-            return True
-    return False
+        return True
+    return any(blocked_ip(info[4][0]) for info in infos)
+
+
+def _check_peer(sock):
+    if blocked_ip(sock.getpeername()[0]):
+        sock.close()
+        raise Refused("connected address is link-local or cloud metadata (DNS changed after the check?)")
+
+
+class _HTTPConn(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _check_peer(self.sock)
+
+
+class _HTTPSConn(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _check_peer(self.sock)
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTPConn, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConn, req, context=self._context)
 
 
 def typed_confirmation(host):
@@ -79,7 +136,9 @@ class LiveClient:
         self.last = 0.0
         self.log = []
         self.sleep = sleep
-        self.opener = urllib.request.build_opener(_NoRedirect)
+        # no proxies (the peer check needs the real host), no redirects, peer address checked
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect,
+                                                  _HTTPHandler, _HTTPSHandler)
         self.cleared = set()
         self.confirm = confirm
 
@@ -144,7 +203,11 @@ class LiveClient:
                 status, rh, raw = resp.status, dict(resp.headers), resp.read(200_000)
         except urllib.error.HTTPError as e:
             status, rh, raw = e.code, dict(e.headers or {}), e.read(200_000) if e.fp else b""
-        except (urllib.error.URLError, OSError) as e:
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, Refused):
+                raise e.reason
+            status, rh, raw = 0, {}, str(e).encode()
+        except OSError as e:
             status, rh, raw = 0, {}, str(e).encode()
         text = raw.decode("utf-8", "replace")
         self.log.append({"n": self.sent, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "target": target,

@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, HERE)
 from lib.common import configure_stdout, eprint, load_config, out_dir, write_json  # noqa: E402
-from lib.live import LiveClient, Refused, evidence, resolve_env  # noqa: E402
+from lib.live import LiveClient, Refused, env_names, evidence, resolve_env  # noqa: E402
 import rls_audit  # noqa: E402
 
 OWNER_COLS = ("user_id", "owner_id", "owner", "author_id", "created_by", "profile_id", "sender_id", "account_id")
@@ -79,10 +79,10 @@ def main():
     project = os.path.abspath(args.project)
     cfg = load_config(project, args.config)
     sb = (cfg.get("live") or {}).get("supabase") or {}
-    url, anon = sb.get("url"), resolve_env(sb.get("anon_key"))
-    if not url or not anon:
-        sys.exit("live.supabase.url and live.supabase.anon_key are required (staging project only).")
     try:
+        url, anon = sb.get("url"), resolve_env(sb.get("anon_key"))
+        if not url or not anon:
+            sys.exit("live.supabase.url and live.supabase.anon_key are required (staging project only).")
         target = target_for(cfg, url)
     except Refused as e:
         sys.exit("Refused: %s" % e)
@@ -94,6 +94,7 @@ def main():
     accounts = [a for a in (cfg.get("live") or {}).get("accounts") or [] if a.get("email") and a.get("password")]
     print("Supabase target %s (%s): %d tables, roles: anon%s" % (
         target, url, len(tables), "".join(", " + a["name"] for a in accounts)))
+    print("Environment variables read: %s" % (", ".join(env_names(cfg)) or "none"))
     if not args.send:
         for t in tables:
             print("would read: GET /rest/v1/%s?select=*&limit=5 (schema %s)" % (t["name"], t["schema"]))

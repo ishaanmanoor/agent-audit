@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-from lib.live import LiveClient, Refused, is_production  # noqa: E402
+from lib.live import LiveClient, Refused, blocked_address, blocked_ip, is_production, resolve_env  # noqa: E402
 
 ALICE, BOB = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 
@@ -137,6 +137,19 @@ class ClientTest(ServerCase):
         LiveClient(self.tmp, cfg, confirm=lambda h: h == "127.0.0.1", sleep=lambda s: None).request("prod-api", "GET", "/")
         self.assertEqual(len(Mock.seen), 1)
 
+    def test_env_refs_limited_to_audit_prefix(self):
+        os.environ["AUDIT_X_TEST"] = "v"
+        self.assertEqual(resolve_env("env:AUDIT_X_TEST"), "v")
+        with self.assertRaises(Refused):
+            resolve_env("env:AWS_SECRET_ACCESS_KEY")
+
+    def test_address_forms(self):
+        self.assertTrue(blocked_ip("::ffff:169.254.169.254"))
+        self.assertTrue(blocked_ip("fe80::1%3"))
+        self.assertTrue(blocked_ip("0.0.0.0"))
+        self.assertFalse(blocked_ip("127.0.0.1"))
+        self.assertTrue(blocked_address("no-such-host.invalid"))
+
     def test_metadata_address_refused(self):
         cfg = {"live": {"targets": [{"name": "meta", "base_url": "http://169.254.169.254"}]}}
         with self.assertRaisesRegex(Refused, "metadata"):
@@ -155,7 +168,7 @@ class ProbeScriptTest(ServerCase):
 
     def test_plan_dry_run_then_send(self):
         write_config(self.tmp, "live:\n  targets:\n    - name: local\n      base_url: %s\n"
-                               "  rate_limit_per_second: 100\n  accounts:\n    - name: bob\n      token: env:T_BOB\n" % self.base)
+                               "  rate_limit_per_second: 100\n  accounts:\n    - name: bob\n      token: env:AUDIT_T_BOB\n" % self.base)
         os.makedirs(os.path.join(self.tmp, ".security-audit", "live"))
         plan = {"requests": [
             {"id": "P1", "target": "local", "method": "GET", "path": "/api/admin/users", "expect": "denied",
@@ -170,7 +183,7 @@ class ProbeScriptTest(ServerCase):
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertIn("Nothing was sent", dry.stdout)
         self.assertEqual(Mock.seen, [])
-        sent = self.run_script(os.path.join(ROOT, "scripts", "probe.py"), self.tmp, "--send", env={"T_BOB": "bob-token"})
+        sent = self.run_script(os.path.join(ROOT, "scripts", "probe.py"), self.tmp, "--send", env={"AUDIT_T_BOB": "bob-token"})
         self.assertEqual(sent.returncode, 0, sent.stderr)
         with open(os.path.join(self.tmp, ".security-audit", "candidates", "live-plan.json")) as fh:
             found = json.load(fh)
@@ -192,11 +205,11 @@ class ProbeScriptTest(ServerCase):
         proj = os.path.join(self.tmp, "app")
         shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "supabase-app"), proj)
         write_config(proj, "live:\n  targets:\n    - name: staging\n      base_url: %s\n  rate_limit_per_second: 100\n"
-                           "  accounts:\n    - name: alice\n      email: alice@example.test\n      password: env:PW\n"
-                           "    - name: bob\n      email: bob@example.test\n      password: env:PW\n"
-                           "  supabase:\n    url: %s\n    anon_key: env:ANON\n" % (self.base, self.base))
+                           "  accounts:\n    - name: alice\n      email: alice@example.test\n      password: env:AUDIT_PW\n"
+                           "    - name: bob\n      email: bob@example.test\n      password: env:AUDIT_PW\n"
+                           "  supabase:\n    url: %s\n    anon_key: env:AUDIT_ANON\n" % (self.base, self.base))
         script = os.path.join(ROOT, "packs", "supabase", "checks", "rls_probe.py")
-        r = self.run_script(script, proj, "--send", env={"PW": "pw", "ANON": "anon-key"})
+        r = self.run_script(script, proj, "--send", env={"AUDIT_PW": "pw", "AUDIT_ANON": "anon-key"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(proj, ".security-audit", "candidates", "live-supabase.json")) as fh:
             found = json.load(fh)
