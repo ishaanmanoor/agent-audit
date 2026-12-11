@@ -189,7 +189,13 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
     rules, status = check_suppressions(suppress, today)
     final = []
     for f in kept:
-        hit = next((s for s in rules if s["fingerprint"] in aliases[id(f)]), None)
+        # only the group's own fingerprint suppresses it: a fingerprint merged into a bigger finding
+        # must not hide the rest of the group, so that is flagged for attention instead
+        hit = next((s for s in rules if s["fingerprint"] == f["fingerprint"]), None)
+        for s in rules:
+            if s is not hit and s["status"] == "active" and s["fingerprint"] in aliases[id(f)]:
+                s.update(status="partial", problem="matches a merged part of %s (%s); suppress %s to accept "
+                                                   "the whole finding" % (f["rule_id"], f["severity"], f["fingerprint"]))
         if hit:
             hit["matched"] = True
         if hit and hit["status"] == "active":

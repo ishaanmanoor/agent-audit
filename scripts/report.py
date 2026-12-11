@@ -128,7 +128,7 @@ def render(project, findings_doc, recon, tools, notes):
             out.append("")
         problems = {"expired": "expired, the finding is reported again",
                     "unmatched": "matches no finding: fixed, or the code changed and the fingerprint moved",
-                    "invalid": "not applied"}
+                    "invalid": "not applied", "partial": "not applied"}
         for x in sups:
             if x.get("status") in problems:
                 out.append("- Suppression #%d `%s` %s%s%s" % (

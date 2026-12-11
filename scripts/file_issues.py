@@ -197,7 +197,7 @@ def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories, accepte
             if fp not in current and iss["state"].lower() == "open":
                 a = {"action": "close-issue", "number": iss["number"], "fingerprint": fp, "title": iss["title"]}
                 if fp in (accepted or {}):
-                    a["accepted"] = accepted[fp]
+                    a["accepted"] = True
                 actions.append(a)
 
     prior = rollup_items(rollup["body"]) if rollup else {}
@@ -267,12 +267,11 @@ def apply(gh, repo, actions, rollup):
                 gh.edit_issue(repo, a["number"], a["body"], a["labels"])
                 gh.comment(repo, a["number"], "agent-audit found this again in the latest run.")
                 url = "#%s" % a["number"]
-            elif kind == "close-issue" and a.get("accepted"):
-                gh.comment(repo, a["number"], "Accepted as a risk in audit.config.yml: %s. Closing; agent-audit "
-                                              "reopens it when the exception expires or is removed." % a["accepted"])
-                gh.set_state(repo, a["number"], "close")
             elif kind == "close-issue":
-                gh.comment(repo, a["number"], "agent-audit no longer finds this. Closing; reopen if that's wrong.")
+                # the accepted-risk reason stays in the config and the local report, never in the tracker
+                gh.comment(repo, a["number"], "Closed as an accepted risk. agent-audit reopens it when the exception "
+                                              "expires or is removed." if a.get("accepted") else
+                           "agent-audit no longer finds this. Closing; reopen if that's wrong.")
                 gh.set_state(repo, a["number"], "close")
                 url = "#%s" % a["number"]
             elif kind == "create-rollup":

@@ -114,10 +114,37 @@ class SuppressTest(unittest.TestCase):
         self.assertIn("matches no finding", text)
         issues = [{"number": 7, "state": "OPEN", "title": "t", "body": "<!-- agent-audit:fp=%s -->" % fp}]
         acc = {a["fingerprint"]: "VPN only" for a in accepted}
-        actions, _, _ = file_issues.plan_actions(final, "me/app", "private", {}, issues, [], acc)
+        actions, _, _ = file_issues.plan_actions(final, "me/app", "public", {}, issues, [], acc)
         close = [a for a in actions if a["action"] == "close-issue"]
-        self.assertEqual(close[0]["accepted"], "VPN only")
+        self.assertTrue(close[0]["accepted"])
         self.assertIn("accepted risk", file_issues.describe(close[0]))
+        gh = Recorder()
+        done = file_issues.apply(gh, "me/app", close, "")
+        self.assertEqual(done[0]["url"], "#7")
+        self.assertNotIn("VPN only", repr(gh.calls))  # the reason is never published
+
+    def test_merged_part_does_not_hide_group(self):
+        sql = cand("core.injection.sql", 10, sev="critical")
+        scan = dict(cand("semgrep.sql", 10, sev="medium"), source="scanner", tool="semgrep", confidence="suspected")
+        scan_fp = self.fp(scan)
+        final, accepted, st = self.run_triage([sql, scan], [{"fingerprint": scan_fp, "reason": "scanner noise"}])
+        self.assertEqual([f["severity"] for f in final], ["critical"])
+        self.assertEqual(accepted, [])
+        self.assertEqual(st[0]["status"], "partial")
+
+
+class Recorder:
+    def __init__(self):
+        self.calls = []
+
+    def comment(self, repo, number, text):
+        self.calls.append(("comment", number, text))
+
+    def set_state(self, repo, number, state):
+        self.calls.append((state, number))
+
+    def ensure_label(self, repo, name, color):
+        pass
 
 
 if __name__ == "__main__":
