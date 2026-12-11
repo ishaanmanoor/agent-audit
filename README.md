@@ -144,6 +144,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [node-web](packs/node-web/PACK.md) | Express, Next.js, Fastify, Koa, Hono | route auth, middleware order, server actions, CORS, cookies, headers |
 | [supabase](packs/supabase/PACK.md) | supabase-js, `supabase/` folder | RLS, policies, service role key exposure, storage, auth settings, edge functions, RPC |
 | [python-web](packs/python-web/PACK.md) | FastAPI, Flask, Django, Starlette | route auth, mass assignment, Django/Flask settings, CSRF, JWT verification, file serving |
+| [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
 
 Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -155,7 +156,7 @@ python -m unittest discover -s tests -v      # unit tests, standard library only
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|supabase-app|mcp-server-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|supabase-app|mcp-server-app|github-actions-app`.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.
