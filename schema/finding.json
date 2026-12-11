@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-audit:finding:v1",
+  "title": "agent-audit finding",
+  "description": "One security finding. Scanners, the agent review, pack checks and live probes all emit this shape. triage.py fills id and fingerprint.",
+  "type": "object",
+  "required": ["rule_id", "title", "severity", "confidence", "area", "source", "locations", "description"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^AA-[0-9]{3,}$",
+      "description": "Run-local id, assigned by triage in rank order."
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "Stable id from rule, file and code anchor. Survives line shifts. Assigned by triage."
+    },
+    "rule_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_.:/-]+$",
+      "description": "Dotted check id, e.g. core.authz.idor, supabase.rls.disabled, semgrep:<id>, gitleaks:<rule>."
+    },
+    "title": { "type": "string", "minLength": 5, "maxLength": 120 },
+    "severity": { "enum": ["critical", "high", "medium", "low"] },
+    "confidence": {
+      "enum": ["confirmed", "likely", "suspected"],
+      "description": "confirmed = reproduced live or proven by a clear code path; likely = strong evidence, one assumption; suspected = pattern match only."
+    },
+    "area": {
+      "enum": ["auth", "access-control", "data-exposure", "secrets", "dependencies", "injection", "abuse", "config"],
+      "description": "Drives the GitHub area label."
+    },
+    "pack": { "type": "string", "description": "Pack that owns the check, e.g. core, supabase." },
+    "source": {
+      "enum": ["scanner", "agent", "pack-script", "live"],
+      "description": "What produced the finding."
+    },
+    "tool": { "type": "string", "description": "semgrep, gitleaks, osv-scanner, npm-audit, pip-audit, rls_audit, probe, agent." },
+    "cwe": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^CWE-[0-9]+$" }
+    },
+    "locations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "description": "Repo-relative, forward slashes. For live findings use the URL path, e.g. url:/rest/v1/notes." },
+          "start_line": { "type": "integer", "minimum": 1 },
+          "end_line": { "type": "integer", "minimum": 1 },
+          "symbol": { "type": "string", "description": "Enclosing function, route, table or tool name. Preferred fingerprint anchor." },
+          "snippet": { "type": "string", "maxLength": 400, "description": "Redacted code excerpt." }
+        }
+      }
+    },
+    "description": { "type": "string", "minLength": 10 },
+    "impact": { "type": "string" },
+    "reproduction": { "type": "string", "description": "Steps or request that shows the issue. Redacted." },
+    "fix": { "type": "string" },
+    "evidence": { "type": "string", "description": "Redacted proof: code path, scanner match, live response excerpt." },
+    "references": { "type": "array", "items": { "type": "string" } },
+    "merged_from": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "rule_ids folded into this finding by triage."
+    }
+  }
+}
