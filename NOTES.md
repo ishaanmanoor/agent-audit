@@ -80,9 +80,29 @@ defensible (bearer-auth CORS, local `supabase/config.toml` auth settings).
 - Draft advisory payload (`vulnerabilities` with ecosystem `other`) is not verified against
   the live API; the docs page's parameter table did not render.
 
+## Blind test (2026-12-11)
+
+A fresh subagent with no context audited a new FastAPI app (expense-api, built outside the repo,
+answer key kept outside both folders) using only README.md and AUDIT.md: 10/10 planted bugs,
+0 of 13 decoys, plus two real unplanted issues (manager self-approval, no login rate limit).
+Its feedback, and what changed:
+
+- A false-positive verdict on a merged group could drop a real finding next to it. Verdicts
+  now apply per candidate before merging; added a `duplicate` verdict.
+- Report summary called every drop "suspected lows and suppressed"; now counts by reason.
+- Core py SQL rule flagged constant/allowlisted f-strings and missed SQL built on a line
+  before execute(); rewritten as py-sql-string-build + py-sql-fstring.
+- os.system was titled "shell=True"; message fixed.
+- osv-scanner guessed versions for indirect deps with no lockfile and they came out critical;
+  now medium/suspected, and direct deps get their manifest line.
+- Recon missed sqlite3; import signals added.
+- No Python web pack; added python-web (route inventory via ast, semgrep rules) and turned
+  the blind app into tests/fixtures/python-web-app (+ one unauthenticated route, one decoy).
+- Not changed: raw semgrep output keeps path-based rule ids (triage maps them; raw only).
+
 ## Open items
 
-- Run Gemini e2e after `gemini` is signed in interactively.
+- Run Gemini e2e after `gemini` is signed in interactively (0.73 installed; headless still
+  asks for browser sign-in).
 - Try issue filing on a scratch GitHub repo (dry run, apply, rerun, advisory on a public repo).
 - Kimi Code and Cursor adapters are untested (not installed here).
-- Consider a Python web pack (Django, FastAPI, Flask) next; core covers Python only generically.
