@@ -38,7 +38,10 @@ State for whoever picks this up next. Newest decisions at the bottom of each sec
 ## Commands
 
 ```sh
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -v                            # unit tests
+python tests/run_e2e.py --agent claude --fixture node-web-app      # also: codex, gemini; supabase-app, mcp-server-app
+python scripts/probe.py <project> [--send]                         # phase 4
+python scripts/file_issues.py <project> [--apply --plan-id ID]     # phase 6
 ```
 
 ## Local environment (this machine)
@@ -49,25 +52,30 @@ python -m unittest discover -s tests -v
   new shell).
 - Not installed: Kimi Code, cursor-agent, Docker.
 
-## Status (2026-12-11, stopped at usage limit)
+## Status (2026-12-11)
 
-- Done: M1 scaffold, M2 AUDIT.md + core pack + scripts (recon, scan, triage, report),
-  node-web pack, node-web fixture + answer key + eval_fixture.py, Claude Code plugin
-  (validates with `claude plugin validate .`), tests/run_e2e.py. 18 unit tests pass.
-- Hardening after automated review: safe_which (no planted exes), symlink-safe output,
-  refuse git-tracked .security-audit, archive previous run, git -c core.fsmonitor=false.
-- First Claude e2e run (temp dir aa-e2e-vhsztnx3) found the plugin skill and ran the scanner
-  phase, then hit the account usage limit. Scanners alone found 5/9 planted bugs, 0 decoys; the 4
-  missed (IDOR, admin no-auth, SSRF, user overexposure) need the agent review phase.
-  The full e2e result is still unverified.
-- Next: re-run `python tests/run_e2e.py --agent claude --fixture node-web-app` (source the
-  PATH for gitleaks/osv first), check whether ${CLAUDE_SKILL_DIR} substitutes in SKILL.md,
-  then M4: scripts/install.py + adapters (codex/gemini/kimi via .agents/skills, Cursor rule).
-- Kimi Code: reads AGENTS.md (also .kimi-code/AGENTS.md); skills in .agents/skills or
-  .kimi-code/skills (name + description required), invoked /skill:<name>; headless `kimi -p`.
-- Cursor docs redirect to docs.grok.com; try github.com/cursor/plugins for current format.
-- Semgrep's default ignore skips tests/, so pack rules must be checked on a copy of a fixture.
+All eight milestones are built. 49 unit tests pass (1 symlink test skipped on Windows).
+
+End-to-end runs (fixture copied to a temp dir, agent headless, scored by eval_fixture.py):
+
+| Agent | node-web-app | supabase-app | mcp-server-app |
+|---|---|---|---|
+| Claude Code | 9/9, 0 decoys | 7/7, 0 decoys | 4/4, 0 decoys |
+| Codex | 8/9, 0 decoys (missed low CORS; semgrep could not load in sandbox, fixed since) | 6/6 +1 optional, 0 decoys | see below |
+| Gemini CLI | not run: needs interactive OAuth login on this machine | - | - |
+
+- Codex on Windows: its sandbox can't read per-user installs (Python, semgrep, gitleaks under
+  %LOCALAPPDATA%/%APPDATA%) unless added with `--add-dir`, and files it writes are owned by the
+  sandbox user, so run_e2e reads them back through `codex sandbox`. The installer pins the
+  Python path into the skill.
+- Live testing (M7) and issue filing (M8) are tested against a local mock server and a fake
+  gh. Neither has been run against a real staging app or a real GitHub repo.
+- Draft advisory payload (`vulnerabilities` with ecosystem `other`) is not verified against
+  the live API; the docs page's parameter table did not render.
 
 ## Open items
 
-- None blocking.
+- Run Gemini e2e after `gemini` is signed in interactively.
+- Try issue filing on a scratch GitHub repo (dry run, apply, rerun, advisory on a public repo).
+- Kimi Code and Cursor adapters are untested (not installed here).
+- Consider a Python web pack (Django, FastAPI, Flask) next; core covers Python only generically.
