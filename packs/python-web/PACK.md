@@ -22,7 +22,10 @@ FastAPI body parameter is typed as a plain `dict`. It writes the table to
 
 - a route with no visible auth when other routes in the same file have it, unless its name
   or path looks public (login, signup, health, webhook, docs);
-- a FastAPI handler that takes a raw `dict` body on a write method (mass assignment).
+- a FastAPI handler that takes a raw `dict` body on a write method (mass assignment);
+- a login, signup, password reset, OTP or token route with no visible rate limit (no limiter
+  decorator, dependency or call, and no app-wide `default_limits`, django-axes or DRF
+  `DEFAULT_THROTTLE_RATES`).
 
 Use `routes.json` as your entry-point checklist in phase 3.
 
@@ -38,6 +41,19 @@ Use `routes.json` as your entry-point checklist in phase 3.
 - **Area:** access-control
 - **Severity guide:** high.
 - **Look for:** `get(id)`, `filter(id=...)`, `WHERE id = ?` on user-owned data without the caller's id in the query or a check afterwards. Compare sibling routes: if delete checks the owner and get doesn't, that's the bug.
+
+### python-web.authz.self-approval
+- **Area:** access-control
+- **Severity guide:** medium when a reviewer can approve their own request (expenses, refunds, access requests, deploys, pull-style reviews); high when it moves money or grants privileges with no second check.
+- **Look for:** approve/reject/review/sign-off handlers gated only by a role (`require_manager`, `is_staff`, `has_perm`) that never compare the actor with the resource's owner or requester (`owner_id`, `requested_by`, `created_by`). Read the UPDATE: if it sets `approved_by` without a `WHERE owner_id != ?` or an earlier check, a manager can file and approve their own.
+- **Not a finding when:** the handler refuses `row.owner_id == actor.id`, the query excludes the actor's own rows, a second approver is required, or the role can't create requests at all. A plain role-gated approval of someone else's request is the intended design.
+
+### python-web.abuse.no-rate-limit
+- **Area:** abuse
+- **Severity guide:** medium for login, OTP/MFA and password reset with no limit; high when there is also no lockout and passwords are weakly hashed or short codes (4-6 digits) can be guessed; low for signup or email-sending routes (spam, enumeration).
+- **Look for:** credential and account routes (login, token issuance, OTP verify, password reset, signup, magic links) with no slowapi `@limiter.limit`, Flask-Limiter, `fastapi-limiter` `RateLimiter` dependency, django-axes, django-ratelimit or DRF throttle classes, and no lockout counter in the handler.
+- **Upstream limits:** before reporting, check for a limit outside the app: nginx `limit_req`, Cloudflare/AWS WAF rate rules, API gateway usage plans, an auth provider (Auth0, Cognito, Supabase Auth) doing the login. If the deploy config or docs show one, it's not a finding; if you can't see the deploy, report it as suspected and say what to check.
+- **Not a finding when:** an effective limit applies per account or per IP, including an in-handler counter with a lockout window. An in-memory limiter is still a limit; mention multi-worker gaps as a note, not a finding.
 
 ### python-web.mass-assignment
 - **Area:** access-control

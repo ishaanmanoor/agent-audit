@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory FastAPI, Flask and DRF routes and flag missing auth and raw dict bodies.
+"""Inventory FastAPI, Flask and DRF routes; flag missing auth, raw dict bodies, unlimited logins.
 
 Usage: python route_inventory.py <project> [--out FILE]
 Writes findings (schema/finding.json) to --out and the route table to
@@ -22,6 +22,15 @@ AUTH_NAME = re.compile(r"auth|user|login|token|session|admin|manager|permission|
                        r"account|owner|scope|require", re.I)
 AUTH_DECORATOR = re.compile(r"login_required|jwt_required|auth|require|permission|roles?_required|admin|token_required",
                             re.I)
+LIMIT_NAME = re.compile(r"limit|throttl", re.I)
+LIMIT_CALL = re.compile(r"\b\w*(?:limit|throttl)\w*\.(?:hit|check|consume|limit|test)\(|\b(?:rate_?limit|throttle|check_rate)\w*\(",
+                        re.I)
+# app-wide limits that cover every route
+GLOBAL_LIMIT = re.compile(r"default_limits\s*=\s*\[\s*\S|AxesMiddleware|AxesBackend|AxesStandaloneBackend|"
+                          r"DEFAULT_THROTTLE_RATES")
+SENSITIVE = re.compile(r"login|signin|sign_in|token|password|passwd|reset|forgot|otp|mfa|2fa|verify_code|"
+                       r"signup|sign_up|register|magic_link", re.I)
+NOT_SENSITIVE = re.compile(r"logout|refresh", re.I)
 PUBLIC = re.compile(r"login|signin|sign_in|signup|sign_up|register|logout|health|ready|live|status|ping|webhook|"
                     r"callback|oauth|reset|forgot|verify|confirm|docs|openapi|public|metrics|token|refresh|version",
                     re.I)
@@ -83,7 +92,10 @@ def routes_in(tree, text, rpath, mounted_auth):
             continue
         route = None
         auth = False
+        limited = False
         for dec in fn.decorator_list:
+            if LIMIT_NAME.search(name_of(dec)):
+                limited = True
             dname = name_of(dec)
             attr = dname.split(".")[-1]
             if isinstance(dec, ast.Call) and attr in ROUTE_ATTRS and "." in dname:
@@ -123,10 +135,14 @@ def routes_in(tree, text, rpath, mounted_auth):
             d = default_of.get(a.arg)
             return isinstance(d, ast.Call) and name_of(d.func).split(".")[-1] in ("Depends", "Security")
 
+        limited = limited or LIMIT_CALL.search(body_src) is not None or any(
+            isinstance(sub, ast.Call) and name_of(sub.func).split(".")[-1] in ("Depends", "Security") and sub.args
+            and LIMIT_NAME.search(name_of(sub.args[0])) for d in defaults for sub in ast.walk(d))
         dict_body = [a.arg for a in args if a.annotation is not None and not injected(a) and
                      re.match(r"^(dict|Dict|typing\.Dict)\b", ast.unparse(a.annotation))]
         found.append({"path": rpath, "line": fn.lineno, "function": fn.name, "route": route["path"],
-                      "methods": route["methods"], "auth": auth, "dict_body": dict_body})
+                      "methods": route["methods"], "auth": auth, "rate_limited": bool(limited),
+                      "dict_body": dict_body})
     return found
 
 
@@ -156,6 +172,7 @@ def main():
         except (SyntaxError, ValueError):
             continue
     mounted = included_with_auth([t for _, _, t in parsed])
+    global_limit = next((rpath for rpath, text, _ in parsed if GLOBAL_LIMIT.search(text)), None)
     routes = []
     for rpath, text, tree in parsed:
         routes += routes_in(tree, text, rpath, mounted)
@@ -177,6 +194,18 @@ def main():
                     "Other routes in this file require an authenticated user (dependency or decorator); this one "
                     "does not, so anyone who can reach the app can call it.",
                     "Add the same auth dependency or decorator, then scope the data to the caller.", "CWE-862"))
+            name = r["function"] + " " + r["route"]
+            if (SENSITIVE.search(name) and not NOT_SENSITIVE.search(name) and not r["auth"]
+                    and set(r["methods"]) & WRITE_METHODS and not r["rate_limited"] and not global_limit):
+                findings.append(finding(
+                    "python-web.abuse.no-rate-limit",
+                    "%s %s has no visible rate limit" % ("/".join(r["methods"]), r["route"]),
+                    "medium", "suspected", "abuse", r,
+                    "This credential or account endpoint has no limiter decorator, dependency or call, and no "
+                    "app-wide limit was found, so passwords, codes or reset requests can be tried without pause. "
+                    "A limit at a gateway, proxy or WAF may already cover it; check the deploy config.",
+                    "Limit attempts per account and per IP (slowapi, Flask-Limiter, django-axes or "
+                    "django-ratelimit), or document the upstream limit.", "CWE-307"))
             if r["dict_body"] and set(r["methods"]) & WRITE_METHODS:
                 findings.append(finding(
                     "python-web.mass-assignment",
