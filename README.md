@@ -66,6 +66,7 @@ Everything lands in `.security-audit/` in your project (the installer adds it to
 - `security-report.md`: ranked findings with impact, reproduction and fix
 - `findings.json`: the same findings, one object per [schema/finding.json](schema/finding.json)
 - `recon.json`, `tools.json`, `raw/`: what was detected, which scanners ran, their raw output
+- `findings.sarif` (optional, `scripts/sarif.py`): for GitHub code scanning and other SARIF tools
 
 GitHub issues are only filed after you approve the list in chat, and the first run is a dry
 run that shows exactly what would be filed.
@@ -84,6 +85,37 @@ Critical and high findings get one issue each; medium and low share one checklis
 On public repos, critical and high go to draft security advisories instead. Reruns update,
 reopen and close issues by fingerprint, so nothing is filed twice. Needs the
 [GitHub CLI](https://cli.github.com) signed in.
+
+## Code scanning (SARIF)
+
+```sh
+python scripts/sarif.py <project>                      # writes .security-audit/findings.sarif
+python scripts/sarif.py <project> --max-severity medium  # leave out critical and high
+```
+
+SARIF 2.1.0 with stable rule ids, file locations, severity and a fingerprint per finding.
+Messages are redacted again and code snippets, evidence and reproduction steps are left out.
+Findings with no file location (live probes against URLs) are left out and counted.
+
+To upload to GitHub code scanning, from a workflow:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write   # the only write permission the upload needs
+steps:
+  - uses: github/codeql-action/upload-sarif@v3
+    with:
+      sarif_file: .security-audit/findings.sarif
+      category: agent-audit
+```
+
+or with a fine-grained token that has only "Code scanning alerts: write" on that repo:
+`gh api repos/OWNER/REPO/code-scanning/sarifs -f commit_sha=... -f ref=refs/heads/main -f sarif="$(gzip -c findings.sarif | base64 -w0)"`.
+
+On a public repo, anyone who can read the repo can see code scanning annotations on pull
+requests. Upload with `--max-severity medium` there and report critical and high findings
+privately (the issue filer uses draft security advisories for them).
 
 ## Live testing
 

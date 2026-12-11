@@ -337,6 +337,9 @@ This writes `security-report.md`. In chat, give the user:
 4. The path to the report.
 5. The scanners that were missing.
 
+If the user wants SARIF for code scanning, run `python3 AGENT_AUDIT_ROOT/scripts/sarif.py <project>`.
+On a public repo add `--max-severity medium`: pull request annotations there are public.
+
 ### GitHub issues
 
 Only when the user asks for it, after they have read the findings.
