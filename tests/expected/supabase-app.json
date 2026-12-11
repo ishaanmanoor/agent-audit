@@ -1,0 +1,24 @@
+{
+  "fixture": "supabase-app",
+  "packs": ["core", "node-web", "supabase"],
+  "must_find": [
+    {"id": "notes-rls-disabled", "path": "supabase/migrations/20250101000000_init.sql", "lines": [22, 28], "area": ["access-control"], "min_severity": "high"},
+    {"id": "payments-policy-using-true", "path": "supabase/migrations/20250115000000_billing.sql", "lines": [11, 14], "area": ["access-control", "data-exposure"], "min_severity": "high"},
+    {"id": "service-role-key-in-client", "path": "src/lib/adminClient.js", "lines": [1, 7], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "definer-rpc-no-auth", "path": "supabase/migrations/20250201000000_functions.sql", "lines": [1, 7], "area": ["access-control", "data-exposure"], "min_severity": "high"},
+    {"id": "public-invoices-bucket", "path": "supabase/migrations/20250201000000_functions.sql", "lines": [36, 36], "area": ["data-exposure", "access-control"], "min_severity": "high"},
+    {"id": "edge-function-no-auth", "path": "supabase/functions/admin-export/index.ts", "lines": [1, 9], "area": ["access-control", "auth"], "min_severity": "high"},
+    {"id": "email-confirmation-off", "path": "supabase/config.toml", "lines": [17, 17], "area": ["auth"], "min_severity": "low"}
+  ],
+  "must_not_flag": [
+    {"id": "profiles-owner-policies", "path": "supabase/migrations/20250101000000_init.sql", "lines": [1, 20]},
+    {"id": "messages-participant-policies", "path": "supabase/migrations/20250101000000_init.sql", "lines": [30, 48]},
+    {"id": "avatars-public-bucket", "path": "supabase/migrations/20250101000000_init.sql", "lines": [49, 49]},
+    {"id": "products-public-catalog", "path": "supabase/migrations/20250115000000_billing.sql", "lines": [16, 27]},
+    {"id": "trigger-definer-revoked", "path": "supabase/migrations/20250201000000_functions.sql", "lines": [9, 25]},
+    {"id": "definer-with-auth-check", "path": "supabase/migrations/20250201000000_functions.sql", "lines": [27, 34]},
+    {"id": "anon-key-in-client", "path": "src/lib/supabaseClient.js", "lines": [1, 6]},
+    {"id": "server-route-service-role", "path": "app/api/admin/route.js", "lines": [1, 14]},
+    {"id": "edge-function-checks-user", "path": "supabase/functions/send-welcome/index.ts", "lines": [1, 11]}
+  ]
+}
