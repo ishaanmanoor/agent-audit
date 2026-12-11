@@ -38,14 +38,14 @@ def prepare(fixture):
     return base, dst
 
 
-def agent_cmd(agent, project):
+def agent_cmd(agent, project, prompt=PROMPT):
     if agent == "claude":
         exe = safe_which("claude")
         allowed = ",".join([
             "Read", "Grep", "Glob", "Write", "Edit", "Skill", "Task",
             "Bash(python *)", "Bash(python3 *)", "Bash(git *)",
         ])
-        return [exe, "-p", PROMPT, "--plugin-dir", ROOT, "--add-dir", ROOT,
+        return [exe, "-p", prompt, "--plugin-dir", ROOT, "--add-dir", ROOT,
                 "--allowedTools", allowed, "--output-format", "stream-json", "--verbose"]
     install = [sys.executable, os.path.join(ROOT, "scripts", "install.py"), "--agent", agent, "--project", project]
     subprocess.run(install, check=True)
@@ -61,9 +61,9 @@ def agent_cmd(agent, project):
                 extra += ["--add-dir", folder]
         return [safe_which("codex"), "exec", "--sandbox", "workspace-write", "--skip-git-repo-check",
                 "--add-dir", os.path.dirname(sys.executable), "--add-dir", ROOT] + extra + [
-                "-c", "sandbox_workspace_write.network_access=true", "--json", PROMPT]
+                "-c", "sandbox_workspace_write.network_access=true", "--json", prompt]
     if agent == "gemini":
-        return [safe_which("gemini"), "-p", PROMPT, "--approval-mode", "yolo",
+        return [safe_which("gemini"), "-p", prompt, "--approval-mode", "yolo",
                 "--include-directories", ROOT, "--output-format", "stream-json"]
     sys.exit("unknown agent %s" % agent)
 
@@ -97,10 +97,18 @@ def main():
     ap.add_argument("--agent", required=True, choices=["claude", "codex", "gemini"])
     ap.add_argument("--fixture", required=True)
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--prescan", action="store_true",
+                    help="run recon and scans on the host first, as a user would when the agent's sandbox can't")
     args = ap.parse_args()
 
     base, project = prepare(args.fixture)
-    cmd = agent_cmd(args.agent, project)
+    prompt = PROMPT
+    if args.prescan:
+        for script in ("recon.py", "scan.py"):
+            subprocess.run([sys.executable, os.path.join(ROOT, "scripts", script), project], check=True,
+                           stdout=subprocess.DEVNULL)
+        prompt = PROMPT + " I already ran recon.py and scan.py in my terminal; continue from the existing results."
+    cmd = agent_cmd(args.agent, project, prompt)
     log = os.path.join(base, "transcript.jsonl")
     print("Project: %s\nTranscript: %s\nRunning %s..." % (project, log, args.agent), flush=True)
     start = datetime.datetime.now()
