@@ -38,6 +38,7 @@ those files (for changes, `git diff --name-only <default-branch>...HEAD` plus un
 files) and say so in `notes.md`.
 
 If `.security-audit/` is not in the project's `.gitignore`, tell the user and offer to add it.
+Only edit `.gitignore` if they say yes; that is the one change outside `.security-audit/` you may make.
 
 ### If the scans already ran
 
@@ -286,9 +287,17 @@ Record verdicts on scanner findings in `<project>/.security-audit/verdicts.json`
 [
   {"fingerprint": "3f2a9c1d0b7e4a65", "verdict": "false-positive", "reason": "id is cast with Number() and checked at line 12"},
   {"fingerprint": "9b1e44c0d2aa7310", "verdict": "confirmed", "confidence": "confirmed", "reason": "traced from req.query.dir to exec at line 30"},
-  {"fingerprint": "0c7d8e2f11b3a945", "verdict": "adjust", "severity": "low", "reason": "dev-only dependency, never handles input"}
+  {"fingerprint": "0c7d8e2f11b3a945", "verdict": "adjust", "severity": "low", "reason": "dev-only dependency, never handles input"},
+  {"fingerprint": "5d0e1f2a3b4c6d7e", "verdict": "duplicate", "of": "9b1e44c0d2aa7310", "reason": "same MD5 hashing as the password-storage finding"}
 ]
 ```
+
+- `false-positive` removes only the candidate with that fingerprint, plus scanner repeats of
+  the same hit. Your own findings nearby are never removed by it, so mark the scanner hit and
+  don't worry about line ranges.
+- `duplicate` folds one finding into another (`of`), for repeats triage didn't merge because
+  the tools filed them under different areas. Don't use `false-positive` for duplicates.
+- `confirmed` and `adjust` change severity or confidence of the whole merged finding.
 
 Then run the final triage:
 

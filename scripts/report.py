@@ -56,7 +56,12 @@ def render(project, findings_doc, recon, tools, notes):
         out.append("| %s | %s | %d |" % (s, " | ".join(str(row.get(cf, 0)) for cf in CONFIDENCES), sum(row.values())))
     out.append("")
     dropped = findings_doc.get("dropped", [])
-    out.append("%d findings reported, %d dropped in triage (suspected lows and suppressed)." % (len(fs), len(dropped)))
+    kinds = {}
+    for d in dropped:
+        kind = (d.get("reason") or "other").split(":")[0]
+        kinds[kind] = kinds.get(kind, 0) + 1
+    why = ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
+    out.append("%d findings reported, %d dropped in triage%s." % (len(fs), len(dropped), " (%s)" % why if why else ""))
     out.append("")
 
     if recon:
