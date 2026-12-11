@@ -1,0 +1,79 @@
+import copy
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+import triage  # noqa: E402
+
+
+def f(rule="core.injection.sql", line=10, sev="high", conf="likely", src="agent", tool="agent", area="injection", path="src/db.js", **kw):
+    d = {"rule_id": rule, "title": "SQL built from request", "severity": sev, "confidence": conf,
+         "area": area, "source": src, "tool": tool, "locations": [{"path": path, "start_line": line}],
+         "description": "Concatenated SQL."}
+    d.update(kw)
+    return d
+
+
+class TriageTest(unittest.TestCase):
+    def run_triage(self, items, suppress=(), verdicts=()):
+        return triage.triage(None, copy.deepcopy(items), list(suppress), list(verdicts))
+
+    def test_exact_duplicates_merge(self):
+        final, dropped = self.run_triage([f(), f()])
+        self.assertEqual(len(final), 1)
+
+    def test_cross_tool_near_merge_keeps_strongest(self):
+        items = [f(rule="semgrep:sql", src="scanner", tool="semgrep", conf="suspected", line=11),
+                 f(conf="confirmed", line=10)]
+        final, _ = self.run_triage(items)
+        self.assertEqual(len(final), 1)
+        self.assertEqual(final[0]["confidence"], "confirmed")
+        self.assertEqual(final[0]["rule_id"], "core.injection.sql")
+        self.assertIn("semgrep:sql", final[0]["merged_from"])
+
+    def test_same_tool_different_rules_stay_separate(self):
+        items = [f(rule="semgrep:a", src="scanner", tool="semgrep"), f(rule="semgrep:b", src="scanner", tool="semgrep", line=11)]
+        final, _ = self.run_triage(items)
+        self.assertEqual(len(final), 2)
+
+    def test_same_tool_same_line_merges(self):
+        items = [f(rule="semgrep:a", src="scanner", tool="semgrep"), f(rule="semgrep:b", src="scanner", tool="semgrep")]
+        final, _ = self.run_triage(items)
+        self.assertEqual(len(final), 1)
+
+    def test_far_apart_stay_separate(self):
+        final, _ = self.run_triage([f(line=10), f(line=40)])
+        self.assertEqual(len(final), 2)
+
+    def test_drop_suspected_low(self):
+        final, dropped = self.run_triage([f(sev="low", conf="suspected"), f(sev="low", conf="likely", line=50)])
+        self.assertEqual(len(final), 1)
+        self.assertEqual(dropped[0]["reason"], "suspected low")
+
+    def test_suppress_and_verdicts(self):
+        items = [f(line=10), f(line=40, rule="core.injection.command"), f(line=80, rule="core.config.cors", area="config")]
+        first, _ = self.run_triage(items)
+        fps = {x["rule_id"]: x["fingerprint"] for x in first}
+        final, dropped = self.run_triage(
+            items,
+            suppress=[{"fingerprint": fps["core.config.cors"], "reason": "accepted"}],
+            verdicts=[{"fingerprint": fps["core.injection.command"], "verdict": "false-positive", "reason": "constant"},
+                      {"fingerprint": fps["core.injection.sql"], "verdict": "confirmed", "confidence": "confirmed", "reason": "traced"}],
+        )
+        self.assertEqual([x["rule_id"] for x in final], ["core.injection.sql"])
+        self.assertEqual(final[0]["confidence"], "confirmed")
+        self.assertEqual(len(dropped), 2)
+
+    def test_rank_and_ids(self):
+        items = [f(sev="medium", line=1, path="a.js"), f(sev="critical", line=1, path="b.js"),
+                 f(sev="high", conf="suspected", line=1, path="c.js"), f(sev="high", conf="confirmed", line=1, path="d.js")]
+        final, _ = self.run_triage(items)
+        self.assertEqual([x["locations"][0]["path"] for x in final], ["b.js", "d.js", "c.js", "a.js"])
+        self.assertEqual(final[0]["id"], "AA-001")
+
+
+if __name__ == "__main__":
+    unittest.main()
