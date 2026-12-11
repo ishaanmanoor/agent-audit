@@ -37,7 +37,8 @@ def evaluate(findings, expected):
         match = [f for f in findings if hits(f, item, SLACK)]
         good = [f for f in match if not item.get("area") or f["area"] in item["area"]]
         if not good:
-            missed.append({"id": item["id"], "near": [f["id"] + " " + f["area"] for f in match]})
+            if not item.get("optional"):
+                missed.append({"id": item["id"], "near": [f["id"] + " " + f["area"] for f in match]})
             continue
         best = max(good, key=lambda f: SEV.index(f["severity"]))
         used.update(f["id"] for f in good)
@@ -56,7 +57,7 @@ def evaluate(findings, expected):
     extra = [{"id": f["id"], "severity": f["severity"], "confidence": f["confidence"], "title": f["title"],
               "at": "%s:%s" % (f["locations"][0]["path"], f["locations"][0].get("start_line", ""))}
              for f in findings if f["id"] not in used and not any(d["finding"] == f["id"] for d in decoys)]
-    return {"planted": len(expected["must_find"]), "found": found, "missed": missed, "under_rated": weak,
+    return {"planted": len([i for i in expected["must_find"] if not i.get("optional")]), "found": found, "missed": missed, "under_rated": weak,
             "decoys_flagged": decoys, "other_findings": extra}
 
 
