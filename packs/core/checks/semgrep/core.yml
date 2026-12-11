@@ -31,12 +31,12 @@ rules:
     patterns:
       - pattern-either:
           - patterns:
-              - pattern: $DB.$Q("$SQL" + $X, ...)
+              - pattern: $DB.$Q(<... "$SQL" + $X ...>, ...)
               - metavariable-regex: {metavariable: $SQL, regex: '(?i)^\s*(select|insert|update|delete|with)\b'}
           - patterns:
               - pattern: $DB.$Q($S, ...)
               - pattern-inside: |
-                  $S = "$SQL" + $X;
+                  $S = <... "$SQL" + $X ...>;
                   ...
               - metavariable-regex: {metavariable: $SQL, regex: '(?i)^\s*(select|insert|update|delete|with)\b'}
           - patterns:
