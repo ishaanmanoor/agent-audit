@@ -68,6 +68,14 @@ def agent_cmd(agent, project):
     sys.exit("unknown agent %s" % agent)
 
 
+def readable(folder):
+    try:
+        os.listdir(folder)  # os.access ignores Windows ACLs
+        return True
+    except OSError:
+        return False
+
+
 def codex_copy_out(project, base):
     """The Windows sandbox owns what it writes; read it back through the sandbox."""
     out = []
@@ -107,7 +115,7 @@ def main():
 
     findings = os.path.join(project, ".security-audit", "findings.json")
     report = os.path.join(project, ".security-audit", "security-report.md")
-    if args.agent == "codex" and os.name == "nt" and not os.access(os.path.dirname(findings), os.R_OK):
+    if args.agent == "codex" and os.name == "nt" and not readable(os.path.dirname(findings)):
         findings, report = codex_copy_out(project, base)
     print("Report written: %s" % os.path.isfile(report))
     if not os.path.isfile(findings):
