@@ -70,6 +70,21 @@ Everything lands in `.security-audit/` in your project (the installer adds it to
 GitHub issues are only filed after you approve the list in chat, and the first run is a dry
 run that shows exactly what would be filed.
 
+## GitHub issues
+
+After the report, ask the agent to file issues. It shows a dry run first and files only after
+you approve it in chat.
+
+```sh
+python scripts/file_issues.py <project>                        # dry run, prints a plan id
+python scripts/file_issues.py <project> --apply --plan-id <id> # file exactly that plan
+```
+
+Critical and high findings get one issue each; medium and low share one checklist issue.
+On public repos, critical and high go to draft security advisories instead. Reruns update,
+reopen and close issues by fingerprint, so nothing is filed twice. Needs the
+[GitHub CLI](https://cli.github.com) signed in.
+
 ## Live testing
 
 Off unless `audit.config.yml` lists a target and you ask for it. Copy
