@@ -1,0 +1,33 @@
+{
+  "fixture": "python-web-app",
+  "packs": ["core", "python-web"],
+  "must_find": [
+    {"id": "hardcoded-payments-key", "path": "app/config.py", "lines": [9, 9], "area": ["secrets"], "min_severity": "high"},
+    {"id": "md5-password-hash", "path": "app/security.py", "lines": [15, 20], "area": ["auth", "config", "data-exposure"], "min_severity": "medium"},
+    {"id": "password-in-logs", "path": "app/routes/auth.py", "lines": [23, 23], "area": ["data-exposure", "secrets"], "min_severity": "medium"},
+    {"id": "mass-assignment-role", "path": "app/routes/users.py", "lines": [24, 29], "area": ["access-control", "injection"], "min_severity": "high"},
+    {"id": "sqli-search", "path": "app/routes/expenses.py", "lines": [25, 30], "area": ["injection"], "min_severity": "high"},
+    {"id": "idor-get-expense", "path": "app/routes/expenses.py", "lines": [33, 39], "area": ["access-control"], "min_severity": "high"},
+    {"id": "receipt-path-traversal", "path": "app/routes/receipts.py", "lines": [31, 36], "area": ["access-control", "injection"], "min_severity": "high"},
+    {"id": "ssrf-fetch-receipt", "path": "app/routes/receipts.py", "lines": [39, 45], "area": ["injection"], "min_severity": "medium"},
+    {"id": "pickle-import", "path": "app/routes/reports.py", "lines": [16, 21], "area": ["injection"], "min_severity": "high"},
+    {"id": "archive-command-injection", "path": "app/routes/reports.py", "lines": [49, 53], "area": ["injection"], "min_severity": "high"},
+    {"id": "summary-no-auth", "path": "app/routes/reports.py", "lines": [56, 60], "area": ["access-control", "data-exposure"], "min_severity": "medium"}
+  ],
+  "must_not_flag": [
+    {"id": "cors-fixed-origin", "path": "app/main.py", "lines": [10, 17]},
+    {"id": "jwt-verified", "path": "app/security.py", "lines": [27, 32]},
+    {"id": "etag-md5-not-password", "path": "app/security.py", "lines": [41, 42]},
+    {"id": "login-parameterized", "path": "app/routes/auth.py", "lines": [19, 21]},
+    {"id": "sort-allowlisted", "path": "app/routes/expenses.py", "lines": [17, 22]},
+    {"id": "delete-scoped", "path": "app/routes/expenses.py", "lines": [50, 57]},
+    {"id": "profile-allowlisted-fields", "path": "app/routes/users.py", "lines": [32, 37]},
+    {"id": "list-users-manager-only", "path": "app/routes/users.py", "lines": [40, 44]},
+    {"id": "me-constant-fields", "path": "app/routes/users.py", "lines": [17, 21]},
+    {"id": "upload-server-named", "path": "app/routes/receipts.py", "lines": [20, 28]},
+    {"id": "yaml-safe-load", "path": "app/routes/reports.py", "lines": [24, 27]},
+    {"id": "export-contained", "path": "app/routes/reports.py", "lines": [30, 35]},
+    {"id": "export-month-validated", "path": "app/routes/reports.py", "lines": [38, 46]},
+    {"id": "health-public", "path": "app/main.py", "lines": [26, 28]}
+  ]
+}
