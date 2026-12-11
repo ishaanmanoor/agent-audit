@@ -50,7 +50,14 @@ def agent_cmd(agent, project):
     install = [sys.executable, os.path.join(ROOT, "scripts", "install.py"), "--agent", agent, "--project", project]
     subprocess.run(install, check=True)
     if agent == "codex":
+        # the Windows sandbox can't read per-user installs unless their folders are added
+        extra = []
+        for tool in ("semgrep", "gitleaks", "osv-scanner"):
+            exe = safe_which(tool)
+            if exe:
+                extra += ["--add-dir", os.path.dirname(exe)]
         return [safe_which("codex"), "exec", "--sandbox", "workspace-write", "--skip-git-repo-check",
+                "--add-dir", os.path.dirname(sys.executable), "--add-dir", ROOT] + extra + [
                 "-c", "sandbox_workspace_write.network_access=true", "--json", PROMPT]
     if agent == "gemini":
         return [safe_which("gemini"), "-p", PROMPT, "--approval-mode", "yolo",
