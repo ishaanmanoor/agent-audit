@@ -57,7 +57,8 @@ python -m unittest discover -s tests -v
 - Hardening after automated review: safe_which (no planted exes), symlink-safe output,
   refuse git-tracked .security-audit, archive previous run, git -c core.fsmonitor=false.
 - First Claude e2e run (temp dir aa-e2e-vhsztnx3) found the plugin skill and ran the scanner
-  phase, then hit the account usage limit. Scanner-only eval was 3 planted bugs found, 0 decoys.
+  phase, then hit the account usage limit. Scanners alone found 5/9 planted bugs, 0 decoys; the 4
+  missed (IDOR, admin no-auth, SSRF, user overexposure) need the agent review phase.
   The full e2e result is still unverified.
 - Next: re-run `python tests/run_e2e.py --agent claude --fixture node-web-app` (source the
   PATH for gitleaks/osv first), check whether ${CLAUDE_SKILL_DIR} substitutes in SKILL.md,
