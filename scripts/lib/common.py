@@ -55,6 +55,10 @@ def out_dir(project, sub=None):
     return path
 
 
+# Repo-level git config can run commands (core.fsmonitor, hooks). Neutralize it.
+GIT_SAFE_ARGS = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, "-c", "protocol.allow=never"]
+
+
 def safe_which(name, project=None):
     """shutil.which that never resolves to the current directory or inside the audited project."""
     import shutil

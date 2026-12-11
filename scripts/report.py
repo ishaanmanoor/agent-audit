@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, out_dir, read_json, read_text,  # noqa: E402
-                        safe_which, write_text)
+                        safe_which, write_text, GIT_SAFE_ARGS)
 
 
 def commit(project):
@@ -20,7 +20,7 @@ def commit(project):
         git = safe_which("git", project)
         if not git:
             return ""
-        p = subprocess.run([git, "-C", project, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=20)
+        p = subprocess.run([git] + GIT_SAFE_ARGS + ["-C", project, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=20)
         return p.stdout.strip() if p.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""

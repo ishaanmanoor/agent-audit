@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import miniyaml  # noqa: E402
 from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
-                        iter_files, load_config, out_dir, read_text, safe_which, write_json)
+                        iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
 
 LANGS = {
     ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
@@ -138,7 +138,7 @@ def git_info(project):
     if not git:
         return {"is_repo": False}
     try:
-        top = subprocess.run([git, "-C", project, "rev-parse", "--show-toplevel"],
+        top = subprocess.run([git] + GIT_SAFE_ARGS + ["-C", project, "rev-parse", "--show-toplevel"],
                              capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return {"is_repo": False}
@@ -157,7 +157,7 @@ def fresh_run(project):
     base = os.path.join(project, OUT_DIRNAME)
     git = safe_which("git", project)
     if git and os.path.lexists(base):
-        p = subprocess.run([git, "-C", project, "ls-files", "--", OUT_DIRNAME], capture_output=True, text=True, timeout=30)
+        p = subprocess.run([git] + GIT_SAFE_ARGS + ["-C", project, "ls-files", "--", OUT_DIRNAME], capture_output=True, text=True, timeout=30)
         if p.returncode == 0 and p.stdout.strip():
             eprint("%s/ is tracked in git. Audit state from the repo can hide findings, so the audit stops here.\n"
                    "Untrack it (git rm -r --cached %s) and add it to .gitignore, then re-run." % (OUT_DIRNAME, OUT_DIRNAME))

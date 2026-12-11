@@ -49,6 +49,24 @@ python -m unittest discover -s tests -v
   new shell).
 - Not installed: Kimi Code, cursor-agent, Docker.
 
+## Status (2026-12-11, stopped at usage limit)
+
+- Done: M1 scaffold, M2 AUDIT.md + core pack + scripts (recon, scan, triage, report),
+  node-web pack, node-web fixture + answer key + eval_fixture.py, Claude Code plugin
+  (validates with `claude plugin validate .`), tests/run_e2e.py. 18 unit tests pass.
+- Hardening after automated review: safe_which (no planted exes), symlink-safe output,
+  refuse git-tracked .security-audit, archive previous run, git -c core.fsmonitor=false.
+- First Claude e2e run (temp dir aa-e2e-vhsztnx3) found the plugin skill and ran the scanner
+  phase, then hit the account usage limit. Scanner-only eval was 3 planted bugs found, 0 decoys.
+  The full e2e result is still unverified.
+- Next: re-run `python tests/run_e2e.py --agent claude --fixture node-web-app` (source the
+  PATH for gitleaks/osv first), check whether ${CLAUDE_SKILL_DIR} substitutes in SKILL.md,
+  then M4: scripts/install.py + adapters (codex/gemini/kimi via .agents/skills, Cursor rule).
+- Kimi Code: reads AGENTS.md (also .kimi-code/AGENTS.md); skills in .agents/skills or
+  .kimi-code/skills (name + description required), invoked /skill:<name>; headless `kimi -p`.
+- Cursor docs redirect to docs.grok.com; try github.com/cursor/plugins for current format.
+- Semgrep's default ignore skips tests/, so pack rules must be checked on a copy of a fixture.
+
 ## Open items
 
 - GitHub owner for the public repo: gh is logged in as MeridianAlgo-Developer; the
