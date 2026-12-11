@@ -155,7 +155,7 @@ def read_text(path, limit=1_000_000):
 def read_json(path, default=None):
     if not os.path.isfile(path):
         return default
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8-sig") as fh:  # PowerShell 5.1 writes a BOM
         return json.load(fh)
 
 

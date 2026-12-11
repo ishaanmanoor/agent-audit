@@ -27,7 +27,7 @@ def load_candidates(cand_dir):
     for path in sorted(glob.glob(os.path.join(cand_dir, "*.json"))):
         name = os.path.basename(path)
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:  # agents on Windows may write a BOM
                 data = json.load(fh)
         except ValueError as exc:
             invalid.append((name, "-", ["not valid JSON: %s" % exc]))
@@ -75,6 +75,8 @@ def near(a, b):
     if same_tool and a["source"] == "scanner" and sa is not None and sb is not None:
         # one scanner, overlapping rules on the same lines; registry areas are unreliable
         return sa <= eb and sb <= ea
+    if same_tool and a["rule_id"] != b["rule_id"]:
+        return False  # one check script or reviewer, two rules: two distinct problems
     if a["area"] != b["area"]:
         return False
     if la.get("symbol") and la.get("symbol") == lb.get("symbol"):
