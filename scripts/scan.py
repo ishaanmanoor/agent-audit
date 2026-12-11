@@ -149,7 +149,13 @@ def semgrep(project, packs, cfg, raw_dir, offline):
         err = err2 or err
     write_text(os.path.join(raw_dir, "semgrep.json"), out or "")
     if data is None:
-        return {"status": "failed", "note": (err or "no JSON output").strip()[-300:]}, []
+        if "CertOpenSystemStore" in (err or ""):
+            return {"status": "failed", "note": "semgrep could not open the Windows certificate store. This happens "
+                    "inside restricted sandboxes such as Codex on Windows; run scan.py outside the sandbox, or "
+                    "review without semgrep."}, []
+        lines = [ln for ln in (err or "no JSON output").strip().splitlines()
+                 if not ln.startswith(("Called from", "Re-raised", "Raised at"))]
+        return {"status": "failed", "note": " ".join(lines)[-300:]}, []
     findings = []
     for r in data.get("results", []):
         extra = r.get("extra", {})
