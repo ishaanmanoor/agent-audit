@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Phase 1: map the project and pick packs.
+
+Usage: python recon.py [project_dir] [--out FILE]
+Writes .security-audit/recon.json and prints a short summary.
+"""
+import argparse
+import datetime
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib import miniyaml  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, configure_stdout, iter_files, load_config,  # noqa: E402
+                        out_dir, read_text, write_json)
+
+LANGS = {
+    ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
+    ".ts": "TypeScript", ".tsx": "TypeScript", ".py": "Python", ".go": "Go", ".rb": "Ruby",
+    ".php": "PHP", ".java": "Java", ".kt": "Kotlin", ".cs": "C#", ".rs": "Rust",
+    ".swift": "Swift", ".sql": "SQL", ".vue": "Vue", ".svelte": "Svelte", ".dart": "Dart",
+}
+
+# dependency name -> (category, label)
+DEP_SIGNALS = {
+    "express": ("framework", "Express"), "next": ("framework", "Next.js"),
+    "fastify": ("framework", "Fastify"), "koa": ("framework", "Koa"), "hono": ("framework", "Hono"),
+    "@nestjs/core": ("framework", "NestJS"), "@remix-run/node": ("framework", "Remix"),
+    "@sveltejs/kit": ("framework", "SvelteKit"), "nuxt": ("framework", "Nuxt"),
+    "flask": ("framework", "Flask"), "django": ("framework", "Django"), "fastapi": ("framework", "FastAPI"),
+    "rails": ("framework", "Rails"), "laravel/framework": ("framework", "Laravel"),
+    "@supabase/supabase-js": ("database", "Supabase"), "@supabase/ssr": ("database", "Supabase"),
+    "supabase": ("database", "Supabase"), "pg": ("database", "Postgres"), "postgres": ("database", "Postgres"),
+    "psycopg2": ("database", "Postgres"), "psycopg": ("database", "Postgres"), "mysql2": ("database", "MySQL"),
+    "mongodb": ("database", "MongoDB"), "mongoose": ("database", "MongoDB"), "prisma": ("database", "Prisma"),
+    "@prisma/client": ("database", "Prisma"), "drizzle-orm": ("database", "Drizzle"),
+    "@libsql/client": ("database", "libSQL/Turso"), "sqlalchemy": ("database", "SQLAlchemy"),
+    "redis": ("database", "Redis"), "ioredis": ("database", "Redis"), "firebase": ("database", "Firebase"),
+    "firebase-admin": ("database", "Firebase"),
+    "next-auth": ("auth", "NextAuth/Auth.js"), "@auth/core": ("auth", "Auth.js"),
+    "@clerk/nextjs": ("auth", "Clerk"), "@clerk/clerk-sdk-node": ("auth", "Clerk"),
+    "passport": ("auth", "Passport"), "jsonwebtoken": ("auth", "JWT (jsonwebtoken)"), "jose": ("auth", "JWT (jose)"),
+    "express-session": ("auth", "express-session"), "@auth0/nextjs-auth0": ("auth", "Auth0"),
+    "lucia": ("auth", "Lucia"), "better-auth": ("auth", "Better Auth"), "pyjwt": ("auth", "JWT (PyJWT)"),
+    "flask-login": ("auth", "Flask-Login"),
+    "stripe": ("service", "Stripe"), "openai": ("service", "OpenAI"), "@anthropic-ai/sdk": ("service", "Anthropic"),
+    "anthropic": ("service", "Anthropic"), "aws-sdk": ("service", "AWS"), "@aws-sdk/client-s3": ("service", "AWS S3"),
+    "boto3": ("service", "AWS"), "@sendgrid/mail": ("service", "SendGrid"), "resend": ("service", "Resend"),
+    "twilio": ("service", "Twilio"), "axios": ("service", "HTTP client (axios)"),
+    "@modelcontextprotocol/sdk": ("mcp", "MCP TypeScript SDK"), "mcp": ("mcp", "MCP Python SDK"),
+    "fastmcp": ("mcp", "FastMCP"), "@cloudflare/workers-types": ("deploy", "Cloudflare Workers"),
+    "wrangler": ("deploy", "Cloudflare Workers"),
+}
+
+DEPLOY_FILES = {
+    "vercel.json": "Vercel", "netlify.toml": "Netlify", "wrangler.toml": "Cloudflare Workers",
+    "wrangler.jsonc": "Cloudflare Workers", "wrangler.json": "Cloudflare Workers", "fly.toml": "Fly.io",
+    "Dockerfile": "Docker", "docker-compose.yml": "Docker Compose", "compose.yaml": "Docker Compose",
+    "render.yaml": "Render", "railway.json": "Railway", "app.yaml": "Google App Engine",
+    "serverless.yml": "Serverless Framework", "Procfile": "Heroku-style Procfile",
+    "supabase/config.toml": "Supabase", ".github/workflows": "GitHub Actions",
+}
+
+ROUTE_HINTS = re.compile(
+    r"(app|router)\.(get|post|put|patch|delete|all|use)\s*\(|export\s+(async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\b|"
+    r"['\"]use server['\"]|@(app|router|bp)\.(route|get|post|put|delete)\(|\.(tool|registerTool)\s*\(|@mcp\.tool"
+)
+
+
+def read_manifests(project, files):
+    deps = {}
+    manifests = []
+    for rpath, apath in files:
+        name = os.path.basename(rpath)
+        text = None
+        if name == "package.json":
+            manifests.append(rpath)
+            try:
+                data = json.loads(read_text(apath))
+            except ValueError:
+                continue
+            for key in ("dependencies", "devDependencies", "peerDependencies"):
+                for dep in (data.get(key) or {}):
+                    deps.setdefault("npm", set()).add(dep.lower())
+        elif re.fullmatch(r"requirements.*\.txt", name) or name in ("pyproject.toml", "Pipfile", "setup.py"):
+            manifests.append(rpath)
+            text = read_text(apath)
+            for m in re.finditer(r"^\s*\"?([A-Za-z0-9_.\-\[\]]+)\s*(?:[<>=~!;\"]|$)", text, re.M):
+                deps.setdefault("python", set()).add(re.sub(r"\[.*\]", "", m.group(1)).lower())
+        elif name in ("go.mod", "Gemfile", "composer.json", "Cargo.toml"):
+            manifests.append(rpath)
+            text = read_text(apath).lower()
+            eco = {"go.mod": "go", "Gemfile": "ruby", "composer.json": "php", "Cargo.toml": "rust"}[name]
+            for m in re.finditer(r"[\"']?([a-z0-9_./@\-]+)[\"']?", text):
+                deps.setdefault(eco, set()).add(m.group(1))
+    return {k: sorted(v) for k, v in deps.items()}, manifests
+
+
+def load_packs():
+    packs = []
+    for path in sorted(glob.glob(os.path.join(TOOLKIT_ROOT, "packs", "*", "PACK.md"))):
+        name = os.path.basename(os.path.dirname(path))
+        if name.startswith("_"):
+            continue
+        meta, _ = miniyaml.front_matter(read_text(path))
+        meta.setdefault("name", name)
+        meta["path"] = os.path.relpath(path, TOOLKIT_ROOT).replace(os.sep, "/")
+        packs.append(meta)
+    return packs
+
+
+def match_pack(pack, project, all_deps, rpaths, source_texts):
+    if pack.get("always"):
+        return "always on"
+    detect = pack.get("detect") or {}
+    flat = {d for lst in all_deps.values() for d in lst}
+    for dep in detect.get("dependencies") or []:
+        if dep.lower() in flat:
+            return "dependency %s" % dep
+    for pattern in detect.get("files") or []:
+        if glob.glob(os.path.join(project, pattern)) or any(r == pattern or r.startswith(pattern.rstrip("/") + "/") for r in rpaths):
+            return "file %s" % pattern
+    for regex in detect.get("content") or []:
+        rx = re.compile(regex)
+        for rpath, text in source_texts:
+            if rx.search(text):
+                return "content /%s/ in %s" % (regex, rpath)
+    return None
+
+
+def git_info(project):
+    try:
+        top = subprocess.run(["git", "-C", project, "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"is_repo": False}
+    if top.returncode != 0:
+        return {"is_repo": False}
+    toplevel = os.path.normcase(os.path.abspath(top.stdout.strip()))
+    return {"is_repo": True, "is_toplevel": toplevel == os.path.normcase(os.path.abspath(project))}
+
+
+def run(project, cfg):
+    excludes = cfg.get("exclude") or []
+    files = list(iter_files(project, excludes))
+    rpaths = [r for r, _ in files]
+    langs = {}
+    for r in rpaths:
+        lang = LANGS.get(os.path.splitext(r)[1].lower())
+        if lang:
+            langs[lang] = langs.get(lang, 0) + 1
+
+    deps, manifests = read_manifests(project, files)
+    found = {"framework": set(), "database": set(), "auth": set(), "service": set(), "mcp": set(), "deploy": set()}
+    for eco_deps in deps.values():
+        for d in eco_deps:
+            if d in DEP_SIGNALS:
+                cat, label = DEP_SIGNALS[d]
+                found[cat].add(label)
+    for fname, label in DEPLOY_FILES.items():
+        if fname in rpaths or any(r.startswith(fname + "/") for r in rpaths):
+            found["deploy"].add(label)
+
+    source_texts = []
+    entry_points = []
+    for rpath, apath in iter_files(project, excludes, source_only=True, max_bytes=300_000):
+        text = read_text(apath)
+        source_texts.append((rpath, text))
+        hits = len(ROUTE_HINTS.findall(text))
+        if hits:
+            entry_points.append({"path": rpath, "handlers": hits})
+    entry_points.sort(key=lambda e: -e["handlers"])
+
+    env_files = [r for r in rpaths if os.path.basename(r).startswith(".env")]
+    gitignore = read_text(os.path.join(project, ".gitignore"))
+    env_ignored = bool(re.search(r"^\s*/?\.env(\*|\..*)?\s*$", gitignore, re.M))
+
+    cfg_packs = cfg.get("packs") or {}
+    enable = set(cfg_packs.get("enable") or [])
+    disable = set(cfg_packs.get("disable") or [])
+    chosen = []
+    skipped = []
+    for pack in load_packs():
+        reason = match_pack(pack, project, deps, rpaths, source_texts)
+        name = pack["name"]
+        if name in disable and not pack.get("always"):
+            skipped.append({"name": name, "reason": "disabled in config"})
+        elif reason or name in enable:
+            chosen.append({"name": name, "reason": reason or "enabled in config", "path": pack["path"]})
+        else:
+            skipped.append({"name": name, "reason": "no detection signal"})
+
+    return {
+        "project": os.path.abspath(project),
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "file_count": len(rpaths),
+        "languages": dict(sorted(langs.items(), key=lambda kv: -kv[1])),
+        "manifests": manifests,
+        "frameworks": sorted(found["framework"]),
+        "databases": sorted(found["database"]),
+        "auth": sorted(found["auth"]),
+        "services": sorted(found["service"]),
+        "mcp": sorted(found["mcp"]),
+        "deploy": sorted(found["deploy"]),
+        "secrets": {
+            "env_files": env_files,
+            "env_gitignored": env_ignored,
+        },
+        "entry_points": entry_points[:60],
+        "git": git_info(project),
+        "packs": chosen,
+        "packs_skipped": skipped,
+        "dependencies": {k: len(v) for k, v in deps.items()},
+    }
+
+
+def summary(r):
+    lines = [
+        "Project: %s (%d files)" % (r["project"], r["file_count"]),
+        "Languages: %s" % (", ".join("%s (%d)" % kv for kv in r["languages"].items()) or "none detected"),
+    ]
+    for key in ("frameworks", "databases", "auth", "services", "mcp", "deploy"):
+        if r[key]:
+            lines.append("%s: %s" % (key.capitalize(), ", ".join(r[key])))
+    if r["secrets"]["env_files"]:
+        lines.append("Env files: %s (.env gitignored: %s)" % (", ".join(r["secrets"]["env_files"]), r["secrets"]["env_gitignored"]))
+    lines.append("Entry points: %d files with handlers" % len(r["entry_points"]))
+    lines.append("Packs loaded:")
+    for p in r["packs"]:
+        lines.append("  - %s: %s" % (p["name"], p["reason"]))
+    return "\n".join(lines)
+
+
+def main():
+    configure_stdout()
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("project", nargs="?", default=".")
+    ap.add_argument("--out")
+    ap.add_argument("--config")
+    args = ap.parse_args()
+    project = os.path.abspath(args.project)
+    cfg = load_config(project, args.config)
+    result = run(project, cfg)
+    out = args.out or os.path.join(out_dir(project), "recon.json")
+    write_json(out, result)
+    print(summary(result))
+    print("Wrote %s" % out)
+
+
+if __name__ == "__main__":
+    main()
