@@ -1,6 +1,8 @@
-"""Small YAML subset parser: block maps, block lists, inline [a, b] lists, scalars, comments.
+"""Small YAML subset parser: block maps, block lists, inline [a, b] lists and {k: v} maps,
+| and > block scalars, scalars, comments.
 
-Enough for audit.config.yml and PACK.md front matter. Uses PyYAML when it is installed.
+Enough for audit.config.yml, PACK.md front matter and GitHub workflow files. Uses PyYAML when
+it is installed.
 """
 import re
 
@@ -40,9 +42,17 @@ def _strip_comment(line):
     return "".join(out).rstrip()
 
 
+_BLOCK_HEAD = re.compile(r"(?:^|:\s+|-\s+)([|>])([+-]?)\d*$")
+_BLOCK = "\x00"  # marks a block scalar's text inside a token; newlines become \x01
+
+
 def _tokenize(text):
     lines = []
-    for num, raw in enumerate(text.splitlines(), 1):
+    raw_lines = text.splitlines()
+    i = 0
+    while i < len(raw_lines):
+        num, raw = i + 1, raw_lines[i]
+        i += 1
         if raw.strip() in ("---", "..."):
             continue
         if "\t" in raw[: len(raw) - len(raw.lstrip())]:
@@ -51,7 +61,29 @@ def _tokenize(text):
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip(" "))
-        lines.append((indent, line.strip(), num))
+        content = line.strip()
+        m = _BLOCK_HEAD.search(content)
+        if m:
+            # block scalar: following lines indented deeper than its key (or blank) are raw text,
+            # comments included. For "- key: |" the key sits after the dash.
+            keycol = indent + (re.match(r"(?:-\s+)*", content).end() if m.start(1) > 0 and ":" in content[:m.start(1)]
+                               else 0)
+            body = []
+            while i < len(raw_lines) and (not raw_lines[i].strip()
+                                          or len(raw_lines[i]) - len(raw_lines[i].lstrip(" ")) > keycol):
+                body.append(raw_lines[i])
+                i += 1
+            while body and not body[-1].strip():
+                body.pop()
+            cut = min((len(b) - len(b.lstrip(" ")) for b in body if b.strip()), default=0)
+            body = [b[cut:] for b in body]
+            folded = m.group(1) == ">"
+            value = (" ".join(b.strip() for b in body) if folded else "\n".join(body))
+            if m.group(2) != "-" and body:
+                value += "\n"
+            head = content[: m.start(1)].rstrip()
+            content = (head + " " if head else "") + _BLOCK + value.replace("\n", "\x01")
+        lines.append((indent, content, num))
     return lines
 
 
@@ -110,7 +142,8 @@ def _parse_list(lines, idx, indent):
             else:
                 value = None
             result.append(value)
-        elif _KEY_RE.match(item) and not item.startswith(("[", "{", '"', "'")):
+        elif _KEY_RE.match(item) and not item.startswith(("[", "{", '"', "'", _BLOCK)) and \
+                _BLOCK not in item.split(":", 1)[0]:
             # "- key: value" starts a map; continuation lines sit at indent + 2
             child_indent = indent + (len(content) - len(item))
             sub = [(child_indent, item, num)]
@@ -127,15 +160,22 @@ def _parse_list(lines, idx, indent):
 
 
 def _value(text, num):
+    if text.startswith(_BLOCK):
+        return text[1:].replace("\x01", "\n")
     if text.startswith("["):
         if not text.endswith("]"):
             raise YamlError("unclosed inline list at line %d" % num)
         inner = text[1:-1].strip()
         return [_scalar(p) for p in _split_inline(inner)] if inner else []
     if text.startswith("{"):
-        if text.strip() == "{}":
-            return {}
-        raise YamlError("inline maps are not supported (line %d)" % num)
+        if not text.endswith("}"):
+            raise YamlError("unclosed inline map at line %d" % num)
+        out = {}
+        for part in _split_inline(text[1:-1].strip()):
+            if part:
+                k, v = _split_key(part, num)
+                out[k] = _value(v, num) if v else None
+        return out
     if text in ("|", ">") or text.startswith(("|", ">")):
         raise YamlError("block scalars are not supported (line %d)" % num)
     return _scalar(text)

@@ -49,6 +49,32 @@ class MiniYamlTest(unittest.TestCase):
         self.assertTrue(body.startswith("# Title"))
 
 
+    def test_workflow_blocks_and_inline_maps(self):
+        doc = (
+            "on:\n  pull_request_target:\n    types: [opened]\n"
+            "permissions: {contents: read, pull-requests: write}\n"
+            "jobs:\n  a:\n    steps:\n"
+            "      - run: |\n          echo \"${{ github.event.pull_request.title }}\"  # kept\n\n          make\n"
+            "        name: first\n"
+            "      - name: second\n        run: >-\n          one\n          two\n"
+            "      - |\n        bare\n"
+        )
+        got = miniyaml.loads(doc, force_builtin=True)
+        self.assertEqual(got["permissions"], {"contents": "read", "pull-requests": "write"})
+        steps = got["jobs"]["a"]["steps"]
+        self.assertEqual(steps[0], {"run": 'echo "${{ github.event.pull_request.title }}"  # kept\n\nmake\n',
+                                    "name": "first"})
+        self.assertEqual(steps[1], {"name": "second", "run": "one two"})
+        self.assertEqual(steps[2], "bare\n")
+        try:
+            import yaml
+        except ImportError:
+            return
+        ref = yaml.safe_load(doc)
+        ref["on"] = ref.pop(True)
+        self.assertEqual(got, ref)
+
+
 class RedactTest(unittest.TestCase):
     def test_jwt_and_assignment(self):
         jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ"
