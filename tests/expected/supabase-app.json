@@ -8,7 +8,8 @@
     {"id": "definer-rpc-no-auth", "path": "supabase/migrations/20250201000000_functions.sql", "lines": [1, 7], "area": ["access-control", "data-exposure"], "min_severity": "high"},
     {"id": "public-invoices-bucket", "path": "supabase/migrations/20250201000000_functions.sql", "lines": [36, 36], "area": ["data-exposure", "access-control"], "min_severity": "high"},
     {"id": "edge-function-no-auth", "path": "supabase/functions/admin-export/index.ts", "lines": [1, 9], "area": ["access-control", "auth"], "min_severity": "high"},
-    {"id": "email-confirmation-off", "path": "supabase/config.toml", "lines": [17, 17], "area": ["auth"], "min_severity": "low"}
+    {"id": "email-confirmation-off", "path": "supabase/config.toml", "lines": [17, 17], "area": ["auth"], "min_severity": "low", "optional": true,
+     "note": "config.toml drives the local stack; an agent may fairly dismiss it when hosted settings are unknown"}
   ],
   "must_not_flag": [
     {"id": "profiles-owner-policies", "path": "supabase/migrations/20250101000000_init.sql", "lines": [1, 20]},

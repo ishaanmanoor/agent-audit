@@ -62,7 +62,7 @@ class FixtureTest(unittest.TestCase):
     def test_key_evidence_is_redacted(self):
         for f in self.run_audit():
             if f["rule_id"] == "supabase.keys.service-role-exposed":
-                self.assertNotIn("Zm9vYmFy", json.dumps(f))
+                self.assertNotIn("3c-3BY2qcRx4tHMK", json.dumps(f))
 
 
 if __name__ == "__main__":

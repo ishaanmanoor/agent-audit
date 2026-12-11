@@ -398,10 +398,11 @@ def config_findings(project):
     email = auth.get("email", {}) or {}
     if email.get("enable_confirmations") is False and auth.get("enable_signup", True) is not False:
         out.append(finding(
-            "supabase.auth.settings", "Email confirmation is disabled for sign-ups", "medium", "likely", "auth",
+            "supabase.auth.settings", "Email confirmation is disabled for sign-ups", "medium", "suspected", "auth",
             rp, line_of(text, r"^\s*enable_confirmations\s*=\s*false"), "auth.email.enable_confirmations",
             "Users can sign up and get a session with an email address they don't own, so anything that trusts the email "
-            "(invites, domain-based access, notifications) can be abused. Hosted project settings may differ from config.toml.",
+            "(invites, domain-based access, notifications) can be abused. config.toml drives the local stack and `supabase config "
+            "push`; the hosted project's Auth settings may differ, so check them.",
             "Set enable_confirmations = true (and check the hosted project's Auth settings).", cwe=["CWE-287"]))
     for url in auth.get("additional_redirect_urls", []) or []:
         host = re.sub(r"^\w+://", "", url).split("/")[0]

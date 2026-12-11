@@ -143,6 +143,11 @@ Leave these out of findings (put real hardening advice in `notes.md` instead):
 - Publishable or anon keys that are meant to be public (Stripe `pk_`, Supabase anon key,
   Firebase web config), unless a pack says otherwise for that context.
 
+Don't dismiss a committed credential because it looks fake or you can't verify it. You can't
+tell a rotated key from a live one by reading it, and the fix (move it server-side, rotate it)
+is the same. Only obvious placeholders (`xxx`, `your-key-here`, values in docs and examples)
+are exempt. Decode JWTs and judge by the role or scope they claim.
+
 ### Severity (impact if exploited)
 
 - **critical:** an anonymous attacker reads or writes other users' data at scale, runs code
