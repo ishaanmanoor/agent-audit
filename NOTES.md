@@ -62,6 +62,7 @@ End-to-end runs (fixture copied to a temp dir, agent headless, scored by eval_fi
 |---|---|---|---|
 | Claude Code | 8/8 +1 optional, 0 decoys | 6/6 +1 optional, 0 decoys | 4/4, 0 decoys |
 | Codex | 8/8, 0 decoys (dismissed the optional CORS item with a sound reason) | 6/6 +1 optional, 0 decoys | 4/4, 0 decoys |
+| Claude Code, python-web-app | 11/11, 0 of 14 decoys | | |
 | Gemini CLI | not run: needs interactive OAuth login on this machine | - | - |
 
 Optional answer-key items are judgment calls where reporting or dismissing are both

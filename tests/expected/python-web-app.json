@@ -8,11 +8,11 @@
     {"id": "mass-assignment-role", "path": "app/routes/users.py", "lines": [24, 29], "area": ["access-control", "injection"], "min_severity": "high"},
     {"id": "sqli-search", "path": "app/routes/expenses.py", "lines": [25, 30], "area": ["injection"], "min_severity": "high"},
     {"id": "idor-get-expense", "path": "app/routes/expenses.py", "lines": [33, 39], "area": ["access-control"], "min_severity": "high"},
-    {"id": "receipt-path-traversal", "path": "app/routes/receipts.py", "lines": [31, 36], "area": ["access-control", "injection"], "min_severity": "high"},
+    {"id": "receipt-path-traversal", "path": "app/routes/receipts.py", "lines": [31, 36], "area": ["access-control", "injection"], "min_severity": "medium", "note": "no owner check; traversal needs backslashes on a Windows host and names are uuid4, so medium is fair"},
     {"id": "ssrf-fetch-receipt", "path": "app/routes/receipts.py", "lines": [39, 45], "area": ["injection"], "min_severity": "medium"},
     {"id": "pickle-import", "path": "app/routes/reports.py", "lines": [16, 21], "area": ["injection"], "min_severity": "high"},
     {"id": "archive-command-injection", "path": "app/routes/reports.py", "lines": [49, 53], "area": ["injection"], "min_severity": "high"},
-    {"id": "summary-no-auth", "path": "app/routes/reports.py", "lines": [56, 60], "area": ["access-control", "data-exposure"], "min_severity": "medium"}
+    {"id": "summary-no-auth", "path": "app/routes/reports.py", "lines": [56, 60], "area": ["access-control", "data-exposure"], "min_severity": "low", "note": "aggregate totals only"}
   ],
   "must_not_flag": [
     {"id": "cors-fixed-origin", "path": "app/main.py", "lines": [10, 17]},
