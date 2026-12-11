@@ -147,6 +147,13 @@ class FileIssuesTest(unittest.TestCase):
         self.run_tool(gh, apply=True)
         self.assertNotIn("advisory", [c[0] for c in gh.calls])
 
+    def test_warns_when_config_points_elsewhere(self):
+        self.set_findings([finding(1, "high", "a" * 16)])
+        with open(os.path.join(self.project, "audit.config.yml"), "w") as fh:
+            fh.write("github:\n  repo: someone/else\n")
+        _, out = self.run_tool(FakeGh())
+        self.assertIn("WARNING: github.repo", out)
+
     def test_bodies_redact_and_carry_marker(self):
         f = finding(1, "high", "a" * 16)
         f["evidence"] = "key = sk_live_" + "4" * 24

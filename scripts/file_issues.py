@@ -312,6 +312,14 @@ def main(argv=None, gh=None):
                {"repo": repo, "visibility": visibility, "plan_id": pid, "actions": actions, "rollup_body": rollup})
 
     print("Repository: %s (%s)" % (repo, visibility))
+    if not args.repo and cfg.get("repo"):
+        try:
+            own = gh.repo(None)[0]
+        except RuntimeError:
+            own = None
+        if own and own.lower() != repo.lower():
+            print("WARNING: github.repo in audit.config.yml (%s) is not this checkout's repo (%s). "
+                  "Confirm with the user before filing there." % (repo, own))
     if to_advisory:
         print("Public repo: critical and high findings go to draft security advisories (private until published).")
     if visibility == "public" and any("rollup" in a["action"] for a in actions):
