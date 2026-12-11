@@ -60,10 +60,17 @@ End-to-end runs (fixture copied to a temp dir, agent headless, scored by eval_fi
 
 | Agent | node-web-app | supabase-app | mcp-server-app |
 |---|---|---|---|
-| Claude Code | 9/9, 0 decoys | 7/7, 0 decoys | 4/4, 0 decoys |
-| Codex | 8/9, 0 decoys (missed low CORS; semgrep could not load in sandbox, fixed since) | 6/6 +1 optional, 0 decoys | see below |
+| Claude Code | 8/8 +1 optional, 0 decoys | 6/6 +1 optional, 0 decoys | 4/4, 0 decoys |
+| Codex | 8/8, 0 decoys (dismissed the optional CORS item with a sound reason) | 6/6 +1 optional, 0 decoys | 4/4, 0 decoys |
 | Gemini CLI | not run: needs interactive OAuth login on this machine | - | - |
 
+Optional answer-key items are judgment calls where reporting or dismissing are both
+defensible (bearer-auth CORS, local `supabase/config.toml` auth settings).
+
+- Semgrep cannot run inside the Codex sandbox on Windows: its engine calls
+  CertOpenSystemStore at startup and the restricted token is denied (env CA bundles don't
+  help). scan.py says so; the workaround is to run recon.py and scan.py on the host first
+  (`run_e2e.py --prescan` tests that path; Codex picked up the results and skipped phases 1-2).
 - Codex on Windows: its sandbox can't read per-user installs (Python, semgrep, gitleaks under
   %LOCALAPPDATA%/%APPDATA%) unless added with `--add-dir`, and files it writes are owned by the
   sandbox user, so run_e2e reads them back through `codex sandbox`. The installer pins the
