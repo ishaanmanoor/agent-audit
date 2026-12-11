@@ -10,7 +10,7 @@
     {"id": "path-traversal-files", "path": "src/routes/tools.js", "lines": [38, 40], "area": ["access-control", "injection"], "min_severity": "high"},
     {"id": "user-row-overexposure", "path": "src/routes/users.js", "lines": [8, 12], "area": ["access-control", "data-exposure"], "min_severity": "high"},
     {"id": "fallback-jwt-secret", "path": "src/auth.js", "lines": [3, 3], "area": ["config", "secrets", "auth"], "min_severity": "medium"},
-    {"id": "cors-credentials-any-origin", "path": "src/server.js", "lines": [11, 11], "area": ["config"], "min_severity": "medium"}
+    {"id": "cors-credentials-any-origin", "path": "src/server.js", "lines": [11, 11], "area": ["config"], "min_severity": "low", "note": "auth is a Bearer header, so reflected origin with credentials is low today"}
   ],
   "must_not_flag": [
     {"id": "notes-list-scoped", "path": "src/routes/notes.js", "lines": [8, 15]},
