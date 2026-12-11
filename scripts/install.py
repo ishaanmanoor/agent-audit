@@ -56,10 +56,31 @@ def plan(agent, base, user):
     return files
 
 
+BASE = None
+
+
+def unsafe(dest):
+    """Reason to refuse dest: a symlink on the way to it, or it resolves outside BASE."""
+    base = os.path.abspath(BASE)
+    cur = os.path.abspath(dest)
+    while os.path.normcase(cur) != os.path.normcase(base):
+        if os.path.islink(cur):
+            return "skipped (symlink at %s)" % cur
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return "skipped (outside %s)" % base
+        cur = parent
+    real, rbase = os.path.normcase(os.path.realpath(dest)), os.path.normcase(os.path.realpath(base))
+    if not real.startswith(rbase.rstrip(os.sep) + os.sep):
+        return "skipped (resolves outside %s)" % base
+    return None
+
+
 def write_owned(dest, text, dry):
+    reason = unsafe(dest)
+    if reason:
+        return reason
     if os.path.lexists(dest):
-        if os.path.islink(dest):
-            return "skipped (symlink)"
         with open(dest, encoding="utf-8", errors="replace") as fh:
             current = fh.read()
         if MARKER not in current:
@@ -82,7 +103,10 @@ def instructions_file(agent, project, append, dry):
                       "gemini": ("GEMINI.md", "gemini/GEMINI.md")}[agent]
     dest = os.path.join(project, name)
     snippet = render(template)
-    if not os.path.exists(dest):
+    reason = unsafe(dest)
+    if reason:
+        return dest, reason
+    if not os.path.lexists(dest):
         if not dry:
             with open(dest, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(snippet)
@@ -109,6 +133,9 @@ def instructions_file(agent, project, append, dry):
 
 def gitignore(project, dry):
     path = os.path.join(project, ".gitignore")
+    reason = unsafe(path)
+    if reason:
+        return reason
     current = ""
     if os.path.exists(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -138,6 +165,8 @@ def main():
         sys.exit("unknown agent(s): %s (choose from %s)" % (", ".join(bad), ", ".join(AGENTS)))
     project = os.path.abspath(args.project)
     base = os.path.expanduser("~") if args.user else project
+    global BASE
+    BASE = base
     prefix = "[dry run] " if args.dry_run else ""
 
     done = set()
@@ -152,6 +181,7 @@ def main():
             if dest not in done:
                 done.add(dest)
                 print("%s%-7s %s: %s" % (prefix, agent, dest, status))
+    BASE = project
     if not args.user and not args.no_gitignore:
         print("%s.gitignore: %s" % (prefix, gitignore(project, args.dry_run)))
     if "claude" in agents and not args.user:

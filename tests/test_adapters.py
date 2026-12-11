@@ -91,6 +91,17 @@ class InstallTest(unittest.TestCase):
             self.assertTrue(text.startswith("# Team rules"))
             self.assertEqual(text.count("agent-audit:start"), 1)
 
+    def test_refuses_symlinks(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            try:
+                os.symlink(os.path.join(outside, "AGENTS.md"), os.path.join(d, "AGENTS.md"))
+                os.symlink(outside, os.path.join(d, ".agents"), target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not permitted here")
+            out = run_install("--agent", "codex", "--project", d)
+            self.assertIn("symlink", out)
+            self.assertEqual(os.listdir(outside), [])
+
     def test_gemini_command_is_valid_toml(self):
         try:
             import tomllib
