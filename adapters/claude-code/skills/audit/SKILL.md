@@ -1,0 +1,18 @@
+---
+name: audit
+description: Security review of the current project with agent-audit. Maps the stack, runs installed scanners (semgrep, gitleaks, osv-scanner), reviews the code for broken access control, injection, leaked secrets and insecure config, ranks findings, writes .security-audit/security-report.md, and files GitHub issues only after the user approves. Use when the user asks for a security review, security audit, vulnerability scan or "is this code secure".
+argument-hint: "[path | changes]"
+allowed-tools: Read Grep Glob Bash(python3 *) Bash(python *) Bash(git ls-files *) Bash(git diff *) Bash(git log *) Bash(git rev-parse *)
+---
+
+# agent-audit
+
+The toolkit root, `AGENT_AUDIT_ROOT`, is four folders above this skill: `${CLAUDE_SKILL_DIR}/../../../..`.
+Resolve it to an absolute path first. It contains `AUDIT.md`, `scripts/`, `packs/` and `schema/`.
+
+1. Read `AGENT_AUDIT_ROOT/AUDIT.md` in full and follow it exactly. It is the only source of audit logic.
+2. Scope requested by the user, if any: $ARGUMENTS
+3. Claude Code specifics:
+   - Run scripts with `python3`, or `python` on Windows.
+   - For large projects you may split phase 3 across subagents by area, as AUDIT.md describes.
+   - Write candidates and verdicts with the Write tool, only inside `.security-audit/`.

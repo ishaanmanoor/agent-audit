@@ -1,0 +1,9 @@
+{
+  "name": "agent-audit",
+  "version": "0.1.0",
+  "description": "Security review that runs inside your agent: recon, scanners, code review, ranked findings, deduplicated GitHub issues.",
+  "author": { "name": "ishaanman7898" },
+  "license": "MIT",
+  "keywords": ["security", "audit", "semgrep", "gitleaks", "supabase", "mcp"],
+  "skills": ["./adapters/claude-code/skills/"]
+}
