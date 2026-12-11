@@ -72,11 +72,22 @@ run that shows exactly what would be filed.
 
 ## Live testing
 
-Off unless `audit.config.yml` lists a target. Copy
+Off unless `audit.config.yml` lists a target and you ask for it. Copy
 [audit.config.example.yml](audit.config.example.yml) into your project and add local or
-staging URLs. All requests go through `scripts/probe.py`, which enforces the allowlist, the
-rate limit and the request budget, refuses non-read methods unless a probe is marked
-reversible, and logs every request to `.security-audit/requests.log`.
+staging URLs and throwaway test accounts. The agent asks you to confirm the targets, writes a
+plan of read-only requests and shows you a dry run before sending anything.
+
+```sh
+python scripts/probe.py <project>                 # dry run of .security-audit/live/plan.json
+python scripts/probe.py <project> --send          # send it
+python scripts/probe.py <project> --mcp staging --path /mcp --send   # MCP endpoint without credentials
+python packs/supabase/checks/rls_probe.py <project> --send           # Supabase tables as anon and test users
+```
+
+The scripts only contact hosts in `live.targets`, never follow redirects, send only
+`GET`/`HEAD`/`OPTIONS` (plus MCP list calls and Supabase sign-in), apply the rate limit and
+request budget, and log every request to `.security-audit/live/requests.json`. A production
+target needs `allow_production: true` and you typing its host name at the console.
 
 ## Packs
 

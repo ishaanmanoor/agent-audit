@@ -38,15 +38,19 @@ live:
   production_hosts: []       # e.g. [example.com, api.example.com]
 
   # Test accounts for cross-user checks. Use throwaway accounts on staging only.
-  # Values can be literal or env:VAR_NAME to read from the environment.
+  # Values can be literal or env:VAR_NAME to read from the environment (preferred).
+  # token: sent as "Authorization: Bearer <token>". headers: any other auth headers.
+  # email/password: used by the Supabase probe to sign in.
   accounts: []
   #  - name: alice
+  #    token: env:AUDIT_ALICE_TOKEN
   #    email: env:AUDIT_ALICE_EMAIL
   #    password: env:AUDIT_ALICE_PASSWORD
   #  - name: bob
-  #    email: env:AUDIT_BOB_EMAIL
-  #    password: env:AUDIT_BOB_PASSWORD
+  #    headers:
+  #      Cookie: env:AUDIT_BOB_COOKIE
 
+  # Supabase staging project. The url must also be listed in targets above.
   supabase:
     url: ""                  # staging project URL, e.g. https://abcd.supabase.co
     anon_key: env:AUDIT_SUPABASE_ANON_KEY

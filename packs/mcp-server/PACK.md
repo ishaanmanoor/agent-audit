@@ -103,6 +103,8 @@ Use the inventory as your checklist: open every tool handler and go through the 
 
 ## Live probes
 
-Only for HTTP transports listed in `audit.config.yml`. Through `scripts/probe.py`: send
-`initialize` and `tools/list` without a token (should be 401), and with account B's token call
-read-only tools on account A's IDs. Never call tools that write, delete, send or spend money.
+Only for HTTP transports listed in `live.targets`. `scripts/probe.py <project> --mcp <target>
+--path /mcp` sends `initialize` and `tools/list` with no token; a successful answer is a
+confirmed `mcp.auth.per-tool` finding. For per-user scoping, put `GET` routes the server
+exposes in the phase 4 plan. The probe never sends `tools/call`, because a tool's name doesn't
+tell you it's read-only.
