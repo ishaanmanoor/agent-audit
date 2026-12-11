@@ -1,0 +1,57 @@
+rules:
+  - id: cors-credentials-any-origin
+    message: CORS allows credentials from any origin. Any website can make authenticated requests and read the responses.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-942"]
+      agent_audit: {rule_id: node-web.cors.permissive, area: config, severity: high, confidence: likely, pack: node-web}
+    pattern-either:
+      - pattern: |
+          cors({..., origin: true, ..., credentials: true, ...})
+      - pattern: |
+          cors({..., credentials: true, ..., origin: true, ...})
+      - pattern: |
+          cors({..., origin: "*", ..., credentials: true, ...})
+      - pattern: |
+          cors({..., credentials: true, ..., origin: "*", ...})
+
+  - id: cors-reflect-origin
+    message: Access-Control-Allow-Origin is set from the request's Origin header.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-942"]
+      agent_audit: {rule_id: node-web.cors.permissive, area: config, severity: medium, confidence: suspected, pack: node-web}
+    pattern-either:
+      - pattern: $RES.setHeader("Access-Control-Allow-Origin", $REQ.headers.origin)
+      - pattern: $RES.header("Access-Control-Allow-Origin", $REQ.headers.origin)
+      - pattern: $RES.set("Access-Control-Allow-Origin", $REQ.headers.origin)
+
+  - id: session-cookie-insecure
+    message: Session cookie configured without secure or httpOnly.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-614"]
+      agent_audit: {rule_id: node-web.cookies.flags, area: auth, severity: medium, confidence: likely, pack: node-web}
+    pattern-either:
+      - pattern: |
+          session({..., cookie: {..., secure: false, ...}, ...})
+      - pattern: |
+          session({..., cookie: {..., httpOnly: false, ...}, ...})
+      - pattern: |
+          $RES.cookie($NAME, $VAL, {..., httpOnly: false, ...})
+
+  - id: error-stack-to-client
+    message: Error stack or raw error object sent to the client.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-209"]
+      agent_audit: {rule_id: node-web.errors.leak, area: data-exposure, severity: medium, confidence: suspected, pack: node-web}
+    pattern-either:
+      - pattern: $RES.send($ERR.stack)
+      - pattern: '$RES.json({..., stack: $ERR.stack, ...})'
+      - pattern: $RES.status($C).send($ERR.stack)
+      - pattern: '$RES.status($C).json({..., stack: $ERR.stack, ...})'
