@@ -128,6 +128,18 @@ It copies the fixture to a temp dir, runs the agent headless and scores the resu
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.
 
+Each planted bug has a fair severity range (`min_severity`, and `max_severity`, which defaults to
+one level higher) and can set `min_confidence`. A run passes when every required bug is found
+and no decoy is flagged. Add `--strict` to also fail when a finding is rated outside its range,
+so rating everything critical doesn't pass. To score an existing run:
+
+```sh
+python tests/eval_fixture.py <project>/.security-audit/findings.json tests/expected/<fixture>.json [--strict] [--score]
+```
+
+`--score` prints one line of JSON (found, decoys, under/over-rated, calibrated, passed) for
+comparing agents and releases.
+
 ## License
 
 MIT

@@ -104,6 +104,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--prescan", action="store_true",
                     help="run recon and scans on the host first, as a user would when the agent's sandbox can't")
+    ap.add_argument("--strict", action="store_true", help="also fail on severity or confidence outside the answer key")
     args = ap.parse_args()
 
     base, project = prepare(args.fixture)
@@ -135,7 +136,8 @@ def main():
         print("No findings.json, audit did not finish.")
         sys.exit(1)
     expected = os.path.join(ROOT, "tests", "expected", args.fixture + ".json")
-    res = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "eval_fixture.py"), findings, expected])
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "eval_fixture.py"), findings, expected]
+                         + (["--strict"] if args.strict else []))
     print("Temp project kept at %s for inspection." % base)
     sys.exit(res.returncode)
 
