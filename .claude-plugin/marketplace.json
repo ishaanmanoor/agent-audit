@@ -1,6 +1,6 @@
 {
   "name": "agent-audit",
-  "owner": { "name": "ishaanman7898" },
+  "owner": { "name": "ishaanmanoor" },
   "description": "agent-audit security review toolkit",
   "plugins": [
     {

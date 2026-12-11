@@ -4,7 +4,7 @@ State for whoever picks this up next. Newest decisions at the bottom of each sec
 
 ## Decisions
 
-- Name: agent-audit. License MIT, holder ishaanman7898.
+- Name: agent-audit. License MIT, holder ishaanmanoor. Repo: github.com/ishaanmanoor/agent-audit (public).
 - Branch: all work on `feature/initial-build`. `main` holds only the empty root commit.
 - Commits: one-line imperative, no AI attribution.
 - Scripts: Python 3.9+, standard library only. Config is YAML; `scripts/lib/miniyaml.py` parses
@@ -70,5 +70,4 @@ python -m unittest discover -s tests -v
 
 ## Open items
 
-- GitHub owner for the public repo: gh is logged in as MeridianAlgo-Developer; the
-  ishaanman7898 login has an invalid token.
+- None blocking.

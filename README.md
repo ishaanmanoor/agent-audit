@@ -21,7 +21,7 @@ miss, ranks what it finds and (after you approve) files GitHub issues.
 You need Python 3.9+ and git. Everything else is optional.
 
 ```sh
-git clone https://github.com/MeridianAlgo-Developer/agent-audit.git
+git clone https://github.com/ishaanmanoor/agent-audit.git
 ```
 
 Optional scanners. The audit uses whichever are installed and lists the rest in the report.
@@ -41,7 +41,7 @@ Pick your agent. Each adapter tells the agent where the toolkit lives and to fol
 ### Claude Code
 
 ```sh
-claude plugin marketplace add MeridianAlgo-Developer/agent-audit
+claude plugin marketplace add ishaanmanoor/agent-audit
 claude plugin install agent-audit@agent-audit
 ```
 
