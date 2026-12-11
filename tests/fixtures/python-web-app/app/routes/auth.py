@@ -1,10 +1,12 @@
+import hashlib
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ..db import connect
-from ..security import check_password, hash_password, issue_token
+from ..limits import limiter
+from ..security import check_password, hash_password, issue_token, reset_token
 
 router = APIRouter()
 log = logging.getLogger("auth")
@@ -30,4 +32,23 @@ def signup(body: Login):
     with connect() as db:
         db.execute("INSERT INTO users (email, password_hash, role) VALUES (?, ?, 'employee')",
                    (body.email, hash_password(body.password)))
+    return {"ok": True}
+
+
+class ResetRequest(BaseModel):
+    email: str
+
+
+@router.post("/password-reset")
+@limiter.limit("5/hour")
+def request_password_reset(request: Request, body: ResetRequest):
+    with connect() as db:
+        row = db.execute("SELECT id FROM users WHERE email = ?", (body.email,)).fetchone()
+        if row:
+            token = reset_token()
+            db.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) "
+                       "VALUES (?, ?, datetime('now', '+30 minutes'))",
+                       (row["id"], hashlib.sha256(token.encode()).hexdigest()))
+            db.execute("INSERT INTO outbox (to_email, template, payload) VALUES (?, 'password-reset', ?)",
+                       (body.email, token))
     return {"ok": True}

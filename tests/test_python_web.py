@@ -38,7 +38,7 @@ class RouteInventoryTest(unittest.TestCase):
             final, _ = triage.triage(proj, run(proj), [], [])
         with open(os.path.join(ROOT, "tests", "expected", "python-web-app.json"), encoding="utf-8") as fh:
             res = eval_fixture.evaluate(final, json.load(fh))
-        self.assertEqual({f["id"] for f in res["found"]}, {"summary-no-auth", "mass-assignment-role"})
+        self.assertEqual({f["id"] for f in res["found"]}, {"summary-no-auth", "mass-assignment-role", "login-no-rate-limit"})
         self.assertEqual(res["decoys_flagged"], [])
 
     def test_flask_decorators(self):
@@ -85,6 +85,39 @@ class RouteInventoryTest(unittest.TestCase):
                 app = FastAPI()
                 app.include_router(admin.router, prefix="/admin", dependencies=[Depends(require_admin)])
                 """)
+            self.assertEqual(run(d), [])
+
+    def test_rate_limits(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "auth.py", """\
+                from fastapi import APIRouter, Depends
+                router = APIRouter()
+
+                @router.post("/login")
+                def login(body: Login):
+                    return {}
+
+                @router.post("/otp/verify")
+                @limiter.limit("5/minute")
+                def verify(request: Request, body: Code):
+                    return {}
+
+                @router.post("/reset")
+                def reset(body: Reset):
+                    attempts_limiter.hit(body.email)
+                    return {}
+
+                @router.post("/token", dependencies=[])
+                def token(body: Login, _=Depends(RateLimiter(times=5, seconds=60))):
+                    return {}
+
+                @router.post("/token/refresh")
+                def refresh(body: Refresh):
+                    return {}
+                """)
+            found = run(d)
+            self.assertEqual([f["locations"][0]["symbol"] for f in found], ["POST /login"])
+            write(d, "limits.py", "limiter = Limiter(key_func=get_remote_address, default_limits=['100/minute'])\n")
             self.assertEqual(run(d), [])
 
 

@@ -2,8 +2,11 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
-from .routes import auth, expenses, receipts, reports, users
+from .limits import limiter
+from .routes import auth, expenses, receipts, reports, trips, users
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,3 +29,8 @@ app.include_router(reports.router, prefix="/reports")
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+app.include_router(trips.router, prefix="/trips")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
