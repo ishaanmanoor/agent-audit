@@ -100,6 +100,20 @@ class FileIssuesTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 file_issues.main([self.project, "--apply", "--plan-id", "000000000000"], gh=FakeGh())
 
+    def test_plan_id_changes_when_content_changes(self):
+        f = finding(1, "high", "a" * 16)
+        self.set_findings([f])
+        self.run_tool(FakeGh())
+        with open(os.path.join(self.project, ".security-audit", "issues-plan.json"), encoding="utf-8") as fh:
+            pid = json.load(fh)["plan_id"]
+        f["evidence"] = "something added after the user approved"
+        self.set_findings([f])
+        gh = FakeGh()
+        with self.assertRaises(SystemExit):
+            with redirect_stdout(io.StringIO()):
+                file_issues.main([self.project, "--apply", "--plan-id", pid], gh=gh)
+        self.assertEqual(gh.calls, [])
+
     def test_create_then_rerun_is_idempotent(self):
         fs = [finding(1, "critical", "a" * 16), finding(2, "high", "c" * 16),
               finding(3, "medium", "b" * 16), finding(4, "low", "d" * 16)]

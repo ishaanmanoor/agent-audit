@@ -215,6 +215,19 @@ def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories):
     return actions, body, to_advisory
 
 
+def attach_content(actions, findings, repo):
+    """Render what each action will publish into the plan, so the plan id binds the content."""
+    by_fp = {f["fingerprint"]: f for f in findings}
+    for a in actions:
+        if a["action"] in ("create-issue", "update-issue", "reopen-issue"):
+            a["body"] = issue_body(f)
+        elif a["action"] == "create-advisory":
+            a["payload"] = advisory_payload(f, repo)
+        elif a["action"] == "update-advisory":
+            payload = advisory_payload(f, repo)
+            a["payload"] = {k: payload[k] for k in ("summary", "description", "severity")}
+
+
 def plan_id(repo, actions, rollup):
     blob = json.dumps({"repo": repo, "actions": actions, "rollup": rollup}, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()[:12]
@@ -227,8 +240,7 @@ def describe(a):
     return "%-16s %s%s%s" % (kind, ref, a.get("title", ROLLUP_TITLE), extra)
 
 
-def apply(gh, repo, actions, rollup, findings):
-    by_fp = {f["fingerprint"]: f for f in findings}
+def apply(gh, repo, actions, rollup):
     done = []
     labels = {LABEL: "5319e7", "security": "d73a4a"}
     for a in actions:
@@ -241,17 +253,16 @@ def apply(gh, repo, actions, rollup, findings):
         for name, color in labels.items():
             gh.ensure_label(repo, name, color)
     for a in actions:
-        f = by_fp.get(a.get("fingerprint"))
         kind = a["action"]
         try:
             if kind == "create-issue":
-                url = gh.create_issue(repo, a["title"], issue_body(f), a["labels"])
+                url = gh.create_issue(repo, a["title"], a["body"], a["labels"])
             elif kind == "update-issue":
-                gh.edit_issue(repo, a["number"], issue_body(f), a["labels"])
+                gh.edit_issue(repo, a["number"], a["body"], a["labels"])
                 url = "#%s" % a["number"]
             elif kind == "reopen-issue":
                 gh.set_state(repo, a["number"], "reopen")
-                gh.edit_issue(repo, a["number"], issue_body(f), a["labels"])
+                gh.edit_issue(repo, a["number"], a["body"], a["labels"])
                 gh.comment(repo, a["number"], "agent-audit found this again in the latest run.")
                 url = "#%s" % a["number"]
             elif kind == "close-issue":
@@ -270,10 +281,9 @@ def apply(gh, repo, actions, rollup, findings):
                 gh.set_state(repo, a["number"], "close")
                 url = "#%s" % a["number"]
             elif kind == "create-advisory":
-                url = gh.create_advisory(repo, advisory_payload(f, repo))
+                url = gh.create_advisory(repo, a["payload"])
             elif kind == "update-advisory":
-                payload = advisory_payload(f, repo)
-                gh.update_advisory(repo, a["ghsa"], {k: payload[k] for k in ("summary", "description", "severity")})
+                gh.update_advisory(repo, a["ghsa"], a["payload"])
                 url = a["ghsa"]
             else:
                 continue
@@ -307,7 +317,8 @@ def main(argv=None, gh=None):
         sys.exit("%s\nCheck 'gh auth status' and pass --repo owner/name if needed." % e)
     advisories = gh.advisories(repo)
     actions, rollup, to_advisory = plan_actions(findings, repo, visibility, cfg, issues, advisories)
-    pid = plan_id(repo, actions, rollup)
+    attach_content(actions, findings, repo)
+    pid = plan_id(repo, actions, rollup)  # covers every body that will be published
     write_json(os.path.join(out_dir(project), "issues-plan.json"),
                {"repo": repo, "visibility": visibility, "plan_id": pid, "actions": actions, "rollup_body": rollup})
 
@@ -336,7 +347,7 @@ def main(argv=None, gh=None):
     if args.plan_id != pid:
         sys.exit("Refusing to apply: --plan-id %s does not match this plan (%s). Show the user the new dry run."
                  % (args.plan_id, pid))
-    done = apply(gh, repo, actions, rollup, findings)
+    done = apply(gh, repo, actions, rollup)
     write_json(os.path.join(out_dir(project), "issues-result.json"), done)
     failed = [d for d in done if d["result"] != "ok"]
     eprint("%d actions, %d failed" % (len(done), len(failed)))
