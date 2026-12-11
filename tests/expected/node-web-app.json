@@ -1,0 +1,28 @@
+{
+  "fixture": "node-web-app",
+  "packs": ["core", "node-web"],
+  "must_find": [
+    {"id": "idor-note-read", "path": "src/routes/notes.js", "lines": [17, 21], "area": ["access-control"], "min_severity": "high"},
+    {"id": "sqli-search", "path": "src/routes/search.js", "lines": [8, 13], "area": ["injection"], "min_severity": "high"},
+    {"id": "admin-users-no-auth", "path": "src/routes/admin.js", "lines": [12, 15], "area": ["access-control", "auth"], "min_severity": "high"},
+    {"id": "command-injection-export", "path": "src/routes/tools.js", "lines": [12, 18], "area": ["injection"], "min_severity": "high"},
+    {"id": "ssrf-preview", "path": "src/routes/tools.js", "lines": [26, 30], "area": ["injection"], "min_severity": "medium"},
+    {"id": "path-traversal-files", "path": "src/routes/tools.js", "lines": [38, 40], "area": ["access-control", "injection"], "min_severity": "high"},
+    {"id": "user-row-overexposure", "path": "src/routes/users.js", "lines": [8, 12], "area": ["access-control", "data-exposure"], "min_severity": "high"},
+    {"id": "fallback-jwt-secret", "path": "src/auth.js", "lines": [3, 3], "area": ["config", "secrets", "auth"], "min_severity": "medium"},
+    {"id": "cors-credentials-any-origin", "path": "src/server.js", "lines": [11, 11], "area": ["config"], "min_severity": "medium"}
+  ],
+  "must_not_flag": [
+    {"id": "notes-list-scoped", "path": "src/routes/notes.js", "lines": [8, 15]},
+    {"id": "notes-update-scoped", "path": "src/routes/notes.js", "lines": [23, 31]},
+    {"id": "notes-delete-checked", "path": "src/routes/notes.js", "lines": [33, 38]},
+    {"id": "tags-parameterized", "path": "src/routes/search.js", "lines": [15, 22]},
+    {"id": "admin-stats-guarded", "path": "src/routes/admin.js", "lines": [7, 10]},
+    {"id": "admin-role-guarded", "path": "src/routes/admin.js", "lines": [17, 21]},
+    {"id": "version-execfile", "path": "src/routes/tools.js", "lines": [20, 24]},
+    {"id": "avatar-fixed-host", "path": "src/routes/tools.js", "lines": [32, 36]},
+    {"id": "download-sendfile-root", "path": "src/routes/tools.js", "lines": [42, 44]},
+    {"id": "profile-safe-fields", "path": "src/routes/users.js", "lines": [14, 18]},
+    {"id": "jwt-verify-pinned", "path": "src/auth.js", "lines": [9, 21]}
+  ]
+}
