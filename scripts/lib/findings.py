@@ -115,6 +115,26 @@ def redact_finding(f):
     return f
 
 
+# --- JWT roles (Supabase anon keys are public by design) ---
+
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.(eyJ[A-Za-z0-9_-]{8,})\.[A-Za-z0-9_-]{8,}")
+
+
+def jwt_roles(text):
+    """Decoded 'role' claims of JWTs found in text."""
+    import base64
+    roles = []
+    for m in _JWT.finditer(text or ""):
+        payload = m.group(1)
+        try:
+            claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        except (ValueError, TypeError):
+            continue
+        if isinstance(claims, dict):
+            roles.append(claims.get("role"))
+    return roles
+
+
 # --- fingerprints ---
 
 def _norm(text):

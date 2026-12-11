@@ -16,9 +16,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import miniyaml  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, configure_stdout, eprint, load_config,  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, configure_stdout, eprint, is_excluded, load_config,  # noqa: E402
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
-from lib.findings import redact, redact_finding, validate  # noqa: E402
+from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
 
 INSTALL_HINTS = {
     "semgrep": "pipx install semgrep  (or: pip install semgrep, brew install semgrep)",
@@ -152,6 +152,12 @@ def semgrep(project, packs, cfg, raw_dir, offline):
             lines = ""
         rule = r.get("check_id", "unknown")
         local = rule.split(".")[-1] if ours else rule
+        if "jwt" in rule.lower():
+            src = read_text(os.path.join(project, r.get("path", ""))).splitlines()
+            s0, e0 = r.get("start", {}).get("line", 1), r.get("end", {}).get("line", 1)
+            roles = jwt_roles("\n".join(src[s0 - 1:e0]))
+            if roles and all(role in ("anon", "authenticated") for role in roles):
+                continue  # Supabase anon/publishable keys are meant to ship to clients
         f = {
             "rule_id": ("semgrep:" + local).lower()[:120] if not ours else ours.get("rule_id", "semgrep:" + local),
             "title": short_title(extra.get("message") or rule),
@@ -202,9 +208,18 @@ def gitleaks(project, cfg, raw_dir, git):
     if data is None:
         return {"status": "failed", "note": (err or out).strip()[-300:]}, []
     findings = []
+    excludes = DEFAULT_EXCLUDES + list(cfg.get("exclude") or [])
     for r in data:
+        if is_excluded(r.get("File", "").replace("\\", "/"), excludes):
+            continue  # dir mode has no exclude flag; drop our own output, deps, builds
         rule = r.get("RuleID", "secret")
         low = rule in GITLEAKS_LOW_SIGNAL
+        if rule == "jwt" and not r.get("Commit"):
+            lines = read_text(os.path.join(project, r.get("File", ""))).splitlines()
+            start = max(1, int(r.get("StartLine") or 1))
+            roles = jwt_roles("\n".join(lines[start - 1:start + 1]))
+            if roles and all(role in ("anon", "authenticated") for role in roles):
+                continue  # Supabase anon/publishable keys are meant to ship to clients
         commit = r.get("Commit", "")
         path = r.get("File", "").replace("\\", "/")
         evidence = "gitleaks rule %s" % rule
