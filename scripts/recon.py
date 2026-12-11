@@ -27,6 +27,11 @@ LANGS = {
 }
 
 # dependency name -> (category, label)
+IMPORT_SIGNALS = [
+    (re.compile(r"^\s*(import|from)\s+sqlite3\b", re.M), ("database", "SQLite")),
+    (re.compile(r"require\(['\"]node:sqlite['\"]\)|from ['\"]node:sqlite['\"]"), ("database", "SQLite")),
+]
+
 DEP_SIGNALS = {
     "express": ("framework", "Express"), "next": ("framework", "Next.js"),
     "fastify": ("framework", "Fastify"), "koa": ("framework", "Koa"), "hono": ("framework", "Hono"),
@@ -41,7 +46,8 @@ DEP_SIGNALS = {
     "@prisma/client": ("database", "Prisma"), "drizzle-orm": ("database", "Drizzle"),
     "@libsql/client": ("database", "libSQL/Turso"), "sqlalchemy": ("database", "SQLAlchemy"),
     "redis": ("database", "Redis"), "ioredis": ("database", "Redis"), "firebase": ("database", "Firebase"),
-    "firebase-admin": ("database", "Firebase"),
+    "firebase-admin": ("database", "Firebase"), "sqlite3": ("database", "SQLite"),
+    "better-sqlite3": ("database", "SQLite"), "pymysql": ("database", "MySQL"), "pymongo": ("database", "MongoDB"),
     "next-auth": ("auth", "NextAuth/Auth.js"), "@auth/core": ("auth", "Auth.js"),
     "@clerk/nextjs": ("auth", "Clerk"), "@clerk/clerk-sdk-node": ("auth", "Clerk"),
     "passport": ("auth", "Passport"), "jsonwebtoken": ("auth", "JWT (jsonwebtoken)"), "jose": ("auth", "JWT (jose)"),
@@ -205,6 +211,11 @@ def run(project, cfg):
         if hits:
             entry_points.append({"path": rpath, "handlers": hits})
     entry_points.sort(key=lambda e: -e["handlers"])
+    # standard-library and driver imports that never show up in a manifest
+    for rpath, text in source_texts:
+        for rx, (cat, label) in IMPORT_SIGNALS:
+            if rx.search(text):
+                found[cat].add(label)
 
     env_files = [r for r in rpaths if os.path.basename(r).startswith(".env")]
     gitignore = read_text(os.path.join(project, ".gitignore"))
