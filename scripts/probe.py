@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Run phase 4 live probes from a plan, against targets listed in audit.config.yml only.
+
+Usage:
+  python probe.py <project> [--plan FILE] [--send]       run .security-audit/live/plan.json
+  python probe.py <project> --mcp TARGET [--path /mcp] [--send]
+                                                        check an MCP endpoint without credentials
+
+Without --send it prints what it would do and sends nothing.
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.common import configure_stdout, eprint, load_config, out_dir, read_json, write_json  # noqa: E402
+from lib.live import LiveClient, Refused, evidence, is_production, resolve_env  # noqa: E402
+
+DENIED = {401, 403, 404}
+
+
+def account_headers(cfg, name):
+    if not name:
+        return {}
+    for acct in (cfg.get("live") or {}).get("accounts") or []:
+        if acct.get("name") == name:
+            headers = {k: resolve_env(v) for k, v in (acct.get("headers") or {}).items()}
+            token = resolve_env(acct.get("token"))
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            if not any(headers.values()):
+                raise Refused("account %s has no token or headers set (check its env: variables)" % name)
+            return headers
+    raise Refused("account %r is not in live.accounts" % name)
+
+
+def verdict(expect, status):
+    if status == 0:
+        return "error"
+    if expect == "denied":
+        return "vulnerable" if 200 <= status < 300 else "protected" if status in DENIED else "inconclusive"
+    if expect == "allowed":
+        return "ok" if 200 <= status < 300 else "baseline-failed"
+    return "observed"
+
+
+def live_finding(item, resp):
+    loc = item.get("location") or {}
+    if not loc.get("path"):
+        return None
+    return {
+        "rule_id": item.get("rule_id", "live.access-control"),
+        "title": item.get("title") or "Live probe %s reached data it should not" % item["id"],
+        "severity": item.get("severity", "high"), "confidence": "confirmed",
+        "area": item.get("area", "access-control"), "source": "live", "tool": "probe",
+        "locations": [{"path": loc["path"], "start_line": int(loc.get("start_line") or 1),
+                       "symbol": loc.get("symbol") or item["id"]}],
+        "description": item.get("note") or "A request that should have been refused succeeded.",
+        "reproduction": "%s %s as %s returned HTTP %s" % (item["method"], item["path"], item.get("as") or "anonymous",
+                                                          resp["status"]),
+        "evidence": evidence(resp),
+    }
+
+
+def run_plan(project, cfg, plan, send):
+    client = LiveClient(project, cfg)
+    items = plan.get("requests") or []
+    results, findings = [], []
+    for item in items:
+        line = "%-6s %-6s %-7s %s%s as %s, expect %s" % (
+            item.get("id"), item.get("target"), item.get("method", "GET"), "", item.get("path"),
+            item.get("as") or "anonymous", item.get("expect", "observe"))
+        if not send:
+            print("would send:", line)
+            continue
+        try:
+            headers = account_headers(cfg, item.get("as"))
+            resp = client.request(item["target"], item.get("method", "GET"), item["path"], headers=headers,
+                                  purpose=item.get("id", ""))
+        except Refused as e:
+            print("REFUSED", line, "-", e)
+            results.append({"id": item.get("id"), "result": "refused", "reason": str(e)})
+            if "budget" in str(e):
+                break
+            continue
+        result = verdict(item.get("expect"), resp["status"])
+        print("%-12s HTTP %s  %s" % (result, resp["status"], line))
+        results.append({"id": item.get("id"), "result": result, "status": resp["status"],
+                        "evidence": evidence(resp, 200)})
+        if result == "vulnerable":
+            f = live_finding(item, resp)
+            if f:
+                findings.append(f)
+    if send:
+        client.save_log()
+    return results, findings
+
+
+def mcp_entry(project):
+    inv = read_json(os.path.join(project, ".security-audit", "mcp-inventory.json")) or {}
+    files = inv.get("remote_transport") or []
+    return files[0] if files else "audit.config.yml"
+
+
+def mcp_probe(project, cfg, target, path, send):
+    client = LiveClient(project, cfg)
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "agent-audit-probe", "version": "0.1"}}}
+    listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    if not send:
+        print("would send: POST %s initialize and tools/list to %s without credentials" % (path, target))
+        return [], []
+    results, findings = [], []
+    for body in (init, listing):
+        resp = client.request(target, "POST", path, body=body, purpose="mcp " + body["method"])
+        open_ = 200 <= resp["status"] < 300 and '"error"' not in resp["body"][:200]
+        results.append({"id": "mcp-" + body["method"], "status": resp["status"],
+                        "result": "vulnerable" if open_ else "protected" if resp["status"] in DENIED else "inconclusive",
+                        "evidence": evidence(resp, 200)})
+        print("%-12s HTTP %s  POST %s %s without credentials" % (results[-1]["result"], resp["status"], path,
+                                                                 body["method"]))
+    client.save_log()
+    if any(r["result"] == "vulnerable" for r in results):
+        findings.append({
+            "rule_id": "mcp.auth.per-tool", "title": "MCP endpoint answers tools/list without credentials",
+            "severity": "high", "confidence": "confirmed", "area": "access-control", "source": "live",
+            "tool": "probe", "pack": "mcp-server",
+            "locations": [{"path": mcp_entry(project), "start_line": 1, "symbol": "endpoint " + path}],
+            "description": "The live MCP endpoint accepted initialize and tools/list with no token.",
+            "reproduction": "POST %s with a JSON-RPC tools/list body and no Authorization header" % path,
+            "evidence": results[-1]["evidence"]})
+    return results, findings
+
+
+def main():
+    configure_stdout()
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("project")
+    ap.add_argument("--plan")
+    ap.add_argument("--mcp", metavar="TARGET")
+    ap.add_argument("--path", default="/mcp")
+    ap.add_argument("--config")
+    ap.add_argument("--send", action="store_true", help="actually send requests")
+    args = ap.parse_args()
+    project = os.path.abspath(args.project)
+    cfg = load_config(project, args.config)
+    live = cfg.get("live") or {}
+    targets = live.get("targets") or []
+    if not targets:
+        sys.exit("No live.targets in audit.config.yml. Live testing needs targets the user listed.")
+    print("Targets (only these hosts can be contacted):")
+    for t in targets:
+        print("  %-10s %s%s" % (t.get("name"), t.get("base_url"),
+                                "  [production]" if is_production(t, live) else ""))
+    print("Limits: %s req/s, %s requests max\n" % (live.get("rate_limit_per_second", 2), live.get("max_requests", 200)))
+
+    try:
+        if args.mcp:
+            results, findings = mcp_probe(project, cfg, args.mcp, args.path, args.send)
+        else:
+            plan_path = args.plan or os.path.join(project, ".security-audit", "live", "plan.json")
+            plan = read_json(plan_path)
+            if not plan:
+                sys.exit("No plan at %s" % plan_path)
+            results, findings = run_plan(project, cfg, plan, args.send)
+    except Refused as e:
+        sys.exit("Refused: %s" % e)
+    if not args.send:
+        print("\nDry run. Nothing was sent. Show this to the user and rerun with --send once they agree.")
+        return
+    name = "mcp" if args.mcp else "plan"
+    write_json(os.path.join(out_dir(project, "live"), "results-%s.json" % name), results)
+    write_json(os.path.join(out_dir(project, "candidates"), "live-%s.json" % name), findings)
+    eprint("%d probes, %d confirmed findings. Log: .security-audit/live/requests.json" % (len(results), len(findings)))
+
+
+if __name__ == "__main__":
+    main()
