@@ -42,7 +42,8 @@ def evaluate(findings, expected):
             continue
         best = max(good, key=lambda f: SEV.index(f["severity"]))
         used.update(f["id"] for f in good)
-        entry = {"id": item["id"], "finding": best["id"], "severity": best["severity"], "confidence": best["confidence"]}
+        entry = {"id": item["id"], "finding": best["id"], "severity": best["severity"], "confidence": best["confidence"],
+                 "optional": bool(item.get("optional"))}
         if SEV.index(best["severity"]) < SEV.index(item.get("min_severity", "low")):
             weak.append(entry)
         found.append(entry)
@@ -75,7 +76,9 @@ def main():
     if args.json:
         print(json.dumps(res, indent=2))
     else:
-        print("Planted bugs found: %d/%d" % (len(res["found"]), res["planted"]))
+        req = [f for f in res["found"] if not f.get("optional")]
+        opt = len(res["found"]) - len(req)
+        print("Planted bugs found: %d/%d%s" % (len(req), res["planted"], " (+%d optional)" % opt if opt else ""))
         for f in res["found"]:
             print("  ok     %-28s %s %s/%s" % (f["id"], f["finding"], f["severity"], f["confidence"]))
         for m in res["missed"]:
