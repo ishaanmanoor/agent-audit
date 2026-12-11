@@ -44,6 +44,14 @@ class TriageTest(unittest.TestCase):
         final, _ = self.run_triage(items)
         self.assertEqual(len(final), 1)
 
+    def test_same_script_same_symbol_different_rules_stay_separate(self):
+        items = [f(rule="mcp.auth.per-tool", src="pack-script", tool="mcp_inventory", area="access-control",
+                   locations=[{"path": "s.js", "start_line": 5, "symbol": "tool export"}]),
+                 f(rule="mcp.input.path-traversal", src="pack-script", tool="mcp_inventory", area="access-control",
+                   locations=[{"path": "s.js", "start_line": 9, "symbol": "tool export"}])]
+        final, _ = self.run_triage(items)
+        self.assertEqual(len(final), 2)
+
     def test_far_apart_stay_separate(self):
         final, _ = self.run_triage([f(line=10), f(line=40)])
         self.assertEqual(len(final), 2)
