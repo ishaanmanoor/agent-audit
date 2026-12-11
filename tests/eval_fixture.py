@@ -17,6 +17,19 @@ def lines_of(loc):
     return (s, loc.get("end_line") or s) if s else (None, None)
 
 
+def distance(finding, item):
+    """Lines between the finding and the planted range (0 when they overlap)."""
+    lo, hi = item["lines"]
+    best = None
+    for loc in finding["locations"]:
+        s, e = lines_of(loc)
+        if s is None or loc["path"].replace("\\", "/") != item["path"]:
+            continue
+        d = max(0, lo - e, s - hi)
+        best = d if best is None else min(best, d)
+    return best if best is not None else 10 ** 6
+
+
 def hits(finding, item, slack):
     lo, hi = item["lines"]
     for loc in finding["locations"]:
@@ -32,7 +45,7 @@ def hits(finding, item, slack):
 
 def evaluate(findings, expected):
     found, missed, weak, decoys = [], [], [], []
-    used = set()
+    used, assigned = set(), set()
     for item in expected["must_find"]:
         match = [f for f in findings if hits(f, item, SLACK)]
         good = [f for f in match if not item.get("area") or f["area"] in item["area"]]
@@ -40,8 +53,10 @@ def evaluate(findings, expected):
             if not item.get("optional"):
                 missed.append({"id": item["id"], "near": [f["id"] + " " + f["area"] for f in match]})
             continue
-        best = max(good, key=lambda f: SEV.index(f["severity"]))
-        used.update(f["id"] for f in good)
+        # one finding per planted bug where possible: unclaimed first, then closest, then most severe
+        best = min(good, key=lambda f: (f["id"] in assigned, distance(f, item), -SEV.index(f["severity"])))
+        assigned.add(best["id"])
+        used.update(f["id"] for f in good)  # any match to a planted bug is not a decoy
         entry = {"id": item["id"], "finding": best["id"], "severity": best["severity"], "confidence": best["confidence"],
                  "optional": bool(item.get("optional"))}
         if SEV.index(best["severity"]) < SEV.index(item.get("min_severity", "low")):
