@@ -169,7 +169,7 @@ def semgrep(project, packs, cfg, raw_dir, offline):
             }],
             "description": (extra.get("message") or rule).strip(),
             "references": [u for u in (meta.get("references") or []) if isinstance(u, str)][:5],
-            "evidence": "semgrep rule %s" % rule,
+            "evidence": "semgrep rule %s" % (("%s/%s" % (ours.get("pack", "core"), local)) if ours else rule),
         }
         if cwes:
             f["cwe"] = cwes
