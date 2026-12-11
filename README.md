@@ -1,0 +1,101 @@
+# agent-audit
+
+A security review that runs inside the coding agent you already use. Open your project in
+Claude Code, Codex, Gemini CLI, Kimi Code or Cursor, say "run the security review", and the
+agent maps the stack, runs the scanners you have installed, reads the code for what scanners
+miss, ranks what it finds and (after you approve) files GitHub issues.
+
+- **No API keys, no hosted service.** It is instructions plus local Python scripts. Your agent
+  does the reading on your own plan.
+- **One audit, every agent.** The logic lives in [AUDIT.md](AUDIT.md). Each agent gets a thin
+  adapter that points at it.
+- **Stack packs.** A core pack runs everywhere. Packs for Supabase, MCP servers and Node web
+  apps load only when their stack is detected.
+- **Safe by default.** Live testing only touches targets you list. Production needs an explicit
+  opt-in plus a typed confirmation.
+- **Low noise.** Findings are scored on severity and confidence, suspected lows are dropped,
+  duplicates merge, and reruns update existing issues instead of opening new ones.
+
+## Setup
+
+You need Python 3.9+ and git. Everything else is optional.
+
+```sh
+git clone https://github.com/MeridianAlgo-Developer/agent-audit.git
+```
+
+Optional scanners. The audit uses whichever are installed and lists the rest in the report.
+
+| Tool | What it finds | Install |
+|---|---|---|
+| semgrep | risky code patterns | `pipx install semgrep` or `pip install semgrep` |
+| gitleaks | secrets, including git history | `brew install gitleaks`, `winget install Gitleaks.Gitleaks`, or a release binary |
+| osv-scanner | vulnerable dependencies, any ecosystem | `brew install osv-scanner`, `winget install Google.OSVScanner`, or `go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest` |
+| npm audit / pip-audit | fallback dependency checks | ships with npm / `pip install pip-audit` |
+| gh | filing GitHub issues | https://cli.github.com, then `gh auth login` |
+
+## Run it
+
+Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add MeridianAlgo-Developer/agent-audit
+claude plugin install agent-audit@agent-audit
+```
+
+Then in your project: `/agent-audit:audit` or just "run the security review".
+
+### Codex, Gemini CLI, Kimi Code, Cursor
+
+```sh
+cd your-project
+python /path/to/agent-audit/scripts/install.py --agent codex     # or gemini, kimi, cursor, all
+```
+
+This writes a skill to `.agents/skills/agent-audit/` (Codex, Gemini, Kimi) or a rule and
+command to `.cursor/` (Cursor), with the toolkit path filled in. It never overwrites a file it
+did not create. Then ask the agent to "run the security review".
+See [adapters/README.md](adapters/README.md) for per-agent details and user-wide installs.
+
+### What you get
+
+Everything lands in `.security-audit/` in your project (the installer adds it to `.gitignore`):
+
+- `security-report.md`: ranked findings with impact, reproduction and fix
+- `findings.json`: the same findings, one object per [schema/finding.json](schema/finding.json)
+- `recon.json`, `tools.json`, `raw/`: what was detected, which scanners ran, their raw output
+
+GitHub issues are only filed after you approve the list in chat, and the first run is a dry
+run that shows exactly what would be filed.
+
+## Live testing
+
+Off unless `audit.config.yml` lists a target. Copy
+[audit.config.example.yml](audit.config.example.yml) into your project and add local or
+staging URLs. All requests go through `scripts/probe.py`, which enforces the allowlist, the
+rate limit and the request budget, refuses non-read methods unless a probe is marked
+reversible, and logs every request to `.security-audit/requests.log`.
+
+## Packs
+
+| Pack | Loads when | Covers |
+|---|---|---|
+| [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config |
+| [node-web](packs/node-web/PACK.md) | Express, Next.js, Fastify, Koa, Hono | route auth, middleware order, server actions, CORS, cookies, headers |
+| [supabase](packs/supabase/PACK.md) | supabase-js, `supabase/` folder | RLS, policies, service role key exposure, storage, auth settings, edge functions, RPC |
+| [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
+
+Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Development
+
+```sh
+python -m unittest discover -s tests -v      # unit tests, standard library only
+python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
+```
+
+## License
+
+MIT
