@@ -55,7 +55,10 @@ def agent_cmd(agent, project):
         for tool in ("semgrep", "gitleaks", "osv-scanner"):
             exe = safe_which(tool)
             if exe:
-                extra += ["--add-dir", os.path.dirname(exe)]
+                folder = os.path.dirname(exe)
+                if os.path.basename(folder).lower() == "scripts":
+                    folder = os.path.dirname(folder)  # pip --user: Scripts plus site-packages
+                extra += ["--add-dir", folder]
         return [safe_which("codex"), "exec", "--sandbox", "workspace-write", "--skip-git-repo-check",
                 "--add-dir", os.path.dirname(sys.executable), "--add-dir", ROOT] + extra + [
                 "-c", "sandbox_workspace_write.network_access=true", "--json", PROMPT]
@@ -63,6 +66,22 @@ def agent_cmd(agent, project):
         return [safe_which("gemini"), "-p", PROMPT, "--approval-mode", "yolo",
                 "--include-directories", ROOT, "--output-format", "stream-json"]
     sys.exit("unknown agent %s" % agent)
+
+
+def codex_copy_out(project, base):
+    """The Windows sandbox owns what it writes; read it back through the sandbox."""
+    out = []
+    for name in ("findings.json", "security-report.md"):
+        dest = os.path.join(base, name)
+        code = "import sys;sys.stdout.write(open('.security-audit/%s',encoding='utf-8-sig').read())" % name
+        proc = subprocess.run([safe_which("codex"), "sandbox", "-c", "sandbox_mode=workspace-write", "--",
+                               sys.executable, "-c", code], cwd=project, capture_output=True, text=True,
+                              encoding="utf-8", stdin=subprocess.DEVNULL)
+        if proc.returncode == 0 and proc.stdout.strip():
+            with open(dest, "w", encoding="utf-8") as fh:
+                fh.write(proc.stdout)
+        out.append(dest)
+    return out
 
 
 def main():
@@ -88,6 +107,8 @@ def main():
 
     findings = os.path.join(project, ".security-audit", "findings.json")
     report = os.path.join(project, ".security-audit", "security-report.md")
+    if args.agent == "codex" and os.name == "nt" and not os.access(os.path.dirname(findings), os.R_OK):
+        findings, report = codex_copy_out(project, base)
     print("Report written: %s" % os.path.isfile(report))
     if not os.path.isfile(findings):
         print("No findings.json, audit did not finish.")
