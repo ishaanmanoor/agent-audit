@@ -1,4 +1,6 @@
+import contextlib
 import copy
+import io
 import datetime
 import os
 import sys
@@ -119,7 +121,8 @@ class SuppressTest(unittest.TestCase):
         self.assertTrue(close[0]["accepted"])
         self.assertIn("accepted risk", file_issues.describe(close[0]))
         gh = Recorder()
-        done = file_issues.apply(gh, "me/app", close, "")
+        with contextlib.redirect_stdout(io.StringIO()):
+            done = file_issues.apply(gh, "me/app", close, "")
         self.assertEqual(done[0]["url"], "#7")
         self.assertNotIn("VPN only", repr(gh.calls))  # the reason is never published
 
