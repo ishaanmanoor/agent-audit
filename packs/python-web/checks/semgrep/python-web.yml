@@ -1,0 +1,64 @@
+rules:
+  - id: django-debug-true
+    message: DEBUG = True shows stack traces, settings and SQL to anyone who triggers an error.
+    languages: [python]
+    severity: WARNING
+    paths:
+      include: ["*settings*.py"]
+    metadata:
+      cwe: ["CWE-489"]
+      agent_audit: {rule_id: python-web.django.settings, area: config, severity: high, confidence: suspected, pack: python-web}
+    pattern: DEBUG = True
+
+  - id: django-allowed-hosts-any
+    message: ALLOWED_HOSTS accepts any host header.
+    languages: [python]
+    severity: WARNING
+    paths:
+      include: ["*settings*.py"]
+    metadata:
+      cwe: ["CWE-16"]
+      agent_audit: {rule_id: python-web.django.settings, area: config, severity: medium, confidence: suspected, pack: python-web}
+    pattern-either:
+      - pattern: ALLOWED_HOSTS = ["*"]
+      - pattern: ALLOWED_HOSTS = ['*']
+
+  - id: hardcoded-framework-secret-key
+    message: The framework secret key is hardcoded. Anyone with the source can forge sessions and signed tokens.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-798"]
+      agent_audit: {rule_id: python-web.flask.secret-key, area: secrets, severity: high, confidence: likely, pack: python-web}
+    patterns:
+      - pattern-either:
+          - pattern: SECRET_KEY = "$V"
+          - pattern: $APP.secret_key = "$V"
+          - pattern: $APP.config["SECRET_KEY"] = "$V"
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^.{8,}$
+
+  - id: django-csrf-exempt
+    message: CSRF protection is turned off for this view.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-352"]
+      agent_audit: {rule_id: python-web.csrf, area: auth, severity: medium, confidence: suspected, pack: python-web}
+    pattern: |
+      @csrf_exempt
+      def $F(...):
+        ...
+
+  - id: jwt-signature-not-verified
+    message: JWT decoded without verifying its signature. Anyone can mint a token with any claims.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-347"]
+      agent_audit: {rule_id: python-web.jwt.unverified, area: auth, severity: critical, confidence: likely, pack: python-web}
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: jwt.get_unverified_claims(...)
