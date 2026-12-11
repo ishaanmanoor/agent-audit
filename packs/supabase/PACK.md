@@ -93,8 +93,10 @@ Script findings are a starting point: open the SQL and confirm each one.
 
 ## Live probes
 
-When `audit.config.yml` has `live.supabase` with a staging URL and anon key (phase 4), run
-`checks/rls_probe.py`: it reads every table and RPC the static audit saw, as anon and as each
-test account, through `scripts/probe.py`. Reads only (`select` with `limit 1`, `count` via HEAD).
-A row returned to anon from a table that should be private confirms `supabase.rls.disabled` or
-`supabase.rls.permissive-policy`. Account B reading account A's rows confirms an IDOR-style policy gap.
+When `audit.config.yml` has `live.supabase` with a staging URL and anon key, and that URL is
+in `live.targets`, run `python3 AGENT_AUDIT_ROOT/packs/supabase/checks/rls_probe.py <project>` (dry
+run), then with `--send`. It reads up to 5 rows from every table in the exposed schemas as anon,
+and as each account in `live.accounts` that has `email` and `password` (signed in with the
+password grant). Rows returned to anon from a table without an explicit public read policy,
+and rows owned by another user returned to a test account, become confirmed findings. It never
+writes, never calls RPC functions and never touches storage.

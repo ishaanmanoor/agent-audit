@@ -512,6 +512,21 @@ def exposed_schemas(cfg):
     return {s.lower() for s in schemas} - {"storage", "auth", "graphql_public"}
 
 
+def load_schema(project, dumps=()):
+    """Replay migrations (and any schema dumps) into a Schema."""
+    sql_files = sorted(glob.glob(os.path.join(project, "supabase", "migrations", "*.sql")))
+    for rpath, apath in iter_files(project, [], max_bytes=5_000_000):
+        if rpath.endswith(".sql") and apath not in sql_files and "/migrations/" not in "/" + rpath:
+            sql_files.append(apath)
+    sql_files += [os.path.abspath(p) for p in dumps]
+    schema = Schema()
+    for path in sql_files:
+        rp = rel(project, path) if os.path.abspath(path).startswith(project) else os.path.basename(path)
+        for stmt, line in split_sql(read_text(path, limit=20_000_000)):
+            schema.apply(stmt, rp, line)
+    return sql_files, schema
+
+
 def main():
     configure_stdout()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -521,18 +536,7 @@ def main():
     ap.add_argument("--state", help="also write the replayed schema as JSON (used by rls_probe.py)")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
-
-    sql_files = sorted(glob.glob(os.path.join(project, "supabase", "migrations", "*.sql")))
-    for rpath, apath in iter_files(project, [], max_bytes=5_000_000):
-        if rpath.endswith(".sql") and apath not in sql_files and "/migrations/" not in "/" + rpath:
-            sql_files.append(apath)
-    sql_files += [os.path.abspath(p) for p in args.schema_dump]
-
-    schema = Schema()
-    for path in sql_files:
-        rp = rel(project, path) if os.path.abspath(path).startswith(project) else os.path.basename(path)
-        for stmt, line in split_sql(read_text(path, limit=20_000_000)):
-            schema.apply(stmt, rp, line)
+    sql_files, schema = load_schema(project, args.schema_dump)
 
     cfg, findings = config_findings(project)
     findings = schema_findings(schema, exposed_schemas(cfg)) + findings
@@ -542,7 +546,8 @@ def main():
     if args.state:
         write_json(args.state, {
             "exposed_schemas": sorted(exposed_schemas(cfg)),
-            "tables": [{"schema": k[0], "name": k[1], "rls": v["rls"]} for k, v in sorted(schema.tables.items())],
+            "tables": [{"schema": k[0], "name": k[1], "rls": v["rls"], "path": v["path"], "line": v["line"]}
+                       for k, v in sorted(schema.tables.items())],
             "policies": [{"table": "%s.%s" % p["table"], "name": p["name"], "cmd": p["cmd"], "roles": p["roles"],
                           "using": p["using"], "check": p["check"]} for p in schema.policies.values()],
             "functions": [{"schema": k[0], "name": k[1], "definer": v["definer"]} for k, v in sorted(schema.functions.items())],
