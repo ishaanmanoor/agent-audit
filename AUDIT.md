@@ -311,6 +311,11 @@ gives each finding a stable fingerprint from rule, file and code anchor, merges 
 the config's `suppress` list, drops suspected lows, and ranks by severity then confidence.
 The result is `findings.json`.
 
+Suppressed findings are not deleted: they move to `accepted` in findings.json and to the
+report's Accepted risks section. Triage prints a SUPPRESSION line for any entry that is
+expired, matches no finding, or has no reason. Mention those to the user; never add or extend
+a suppression yourself. Accepting a risk is the owner's decision.
+
 Read the ranked list once more. If a finding would embarrass you in front of the project
 owner (wrong, trivial or duplicated), fix it with a verdict and re-run.
 
