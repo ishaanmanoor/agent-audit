@@ -7,7 +7,7 @@ absolute path of your clone.
 | Agent | What gets installed | How to start |
 |---|---|---|
 | Claude Code | Plugin: `.claude-plugin/` at the repo root, skill in `claude-code/skills/audit/`. Or project install: `.claude/skills/audit/SKILL.md` | `/agent-audit:audit` (plugin) or `/audit` (project), or "run the security review" |
-| Codex CLI | `.agents/skills/agent-audit/SKILL.md`, plus `AGENTS.md` if the project has none | "run the security review" or `$agent-audit` |
+| Codex CLI | `.agents/skills/agent-audit/SKILL.md`, plus `AGENTS.md` if the project has none | "run the security review" |
 | Gemini CLI | `.agents/skills/agent-audit/SKILL.md`, `.gemini/commands/audit.toml`, plus `GEMINI.md` if none | `/audit` or "run the security review" |
 | Kimi Code | `.agents/skills/agent-audit/SKILL.md`, plus `AGENTS.md` if none | `/skill:agent-audit` or "run the security review" |
 | Cursor | `.cursor/rules/agent-audit.mdc` (agent-requested rule), `.cursor/commands/audit.md` | `/audit` or "run the security review" |
@@ -39,6 +39,10 @@ If you move the toolkit folder, re-run the installer.
   Semgrep registry rules and osv-scanner advisory data
   (`-c sandbox_workspace_write.network_access=true`). Without network, ask for an offline
   audit; scan.py takes `--offline`.
+  On Windows the sandbox also can't read per-user installs under `%LOCALAPPDATA%`, which is where
+  python.org and winget put Python, semgrep, gitleaks and osv-scanner by default. Add their
+  folders: `codex exec --sandbox workspace-write --add-dir <python folder> --add-dir <scanner folder> ...`.
+  The installer writes the full Python path into the skill so PATH doesn't matter.
 - **Gemini CLI:** file tools are limited to the workspace. Either start it with
   `--include-directories /path/to/agent-audit` or let it read the toolkit through the shell
   (the skill says how). Its docs say Gemini CLI was replaced by Antigravity CLI in June

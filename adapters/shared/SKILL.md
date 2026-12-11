@@ -11,5 +11,7 @@ description: Security review of the current project with agent-audit. Maps the s
 1. Read `{{AGENT_AUDIT_ROOT}}/AUDIT.md` in full and follow it exactly. It is the only source of audit logic.
 2. If your file tools can't read outside the project, read the toolkit files with the shell instead
    (`cat` on macOS/Linux, `type` on Windows). The scripts run from any directory.
-3. Run scripts with `python3`, or `python` on Windows.
+3. Run scripts with `{{PYTHON}}` (the Python that installed this skill). If that path doesn't
+   work, try `python3`, then `python`. If no Python runs at all (some sandboxes hide it), tell the
+   user how to allow it and follow AUDIT.md's "If the scripts can't run" section.
 4. Use any scope the user gave ("just the API", "only my changes") as AUDIT.md describes.

@@ -31,6 +31,7 @@ def render(template_rel, **extra):
     with open(os.path.join(ADAPTERS, template_rel), encoding="utf-8") as fh:
         text = fh.read()
     text = text.replace("{{AGENT_AUDIT_ROOT}}", root_path())
+    text = text.replace("{{PYTHON}}", sys.executable.replace("\\", "/"))
     for key, val in extra.items():
         text = text.replace(key, val)
     return text

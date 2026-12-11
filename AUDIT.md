@@ -39,6 +39,17 @@ files) and say so in `notes.md`.
 
 If `.security-audit/` is not in the project's `.gitignore`, tell the user and offer to add it.
 
+### If the scripts can't run
+
+Check first with `python3 --version` (or the Python path your adapter gave you). If no Python
+runs, for example because a sandbox hides it, tell the user exactly that and how to fix it
+(install Python 3.9+, or allow the agent's sandbox to read the Python folder; for Codex on
+Windows that is `--add-dir <python folder>`). If they want to continue anyway, do phases 1 and
+3 by reading the code, write each finding as JSON following `schema/finding.json` into
+`.security-audit/findings.json` as `{"findings": [...]}` with ids `AA-001`..., write
+`security-report.md` yourself in the same layout, and state in the report that scanners,
+fingerprints and deduplication were not available.
+
 ## Phase 1: Recon
 
 ```sh
