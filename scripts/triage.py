@@ -116,9 +116,33 @@ def triage(project, candidates, suppress, verdicts=None):
         redact_finding(f)
         f["fingerprint"] = fingerprint(f, project)
 
+    verdicts = [v for v in (verdicts or []) if isinstance(v, dict) and v.get("fingerprint")]
+    kept, dropped = [], []
+
+    # false positives are removed per candidate, before merging, so a scanner false positive can't
+    # take a real finding next to it down with it. Scanner and pack-script repeats of the same hit go
+    # too; agent and live findings only go when their own fingerprint is named.
+    fp_reason = {v["fingerprint"]: v.get("reason", "") for v in verdicts if v.get("verdict") == "false-positive"}
+    named = [f for f in candidates if f["fingerprint"] in fp_reason]
+    remaining = []
+    for f in candidates:
+        if f["fingerprint"] in fp_reason:
+            continue
+        twin = next((d for d in named if f["source"] in ("scanner", "pack-script") and (near(d, f) or near(f, d))), None)
+        if twin:
+            fp_reason.setdefault(f["fingerprint"], "same hit as %s: %s" % (twin["fingerprint"], fp_reason[twin["fingerprint"]]))
+            named.append(f)
+            continue
+        remaining.append(f)
+    seen = set()
+    for f in named:
+        if f["fingerprint"] not in seen:
+            seen.add(f["fingerprint"])
+            dropped.append(_drop(f, "false positive: %s" % fp_reason[f["fingerprint"]]))
+    candidates = remaining
+
     # best first, so the strongest report of a problem becomes the primary
     candidates.sort(key=lambda f: (rank(f), 0 if f["source"] in ("live", "agent") else 1))
-    kept, dropped = [], []
     by_fp = {}
     aliases = {}
     for f in candidates:
@@ -135,23 +159,30 @@ def triage(project, candidates, suppress, verdicts=None):
         aliases[id(f)] = {f["fingerprint"]}
         kept.append(f)
 
-    # agent verdicts on earlier triage output, keyed by any fingerprint in a merged group
-    verdict_by_fp = {v.get("fingerprint"): v for v in (verdicts or []) if isinstance(v, dict)}
-    reviewed = []
+    # duplicate verdicts fold one group into another; other verdicts adjust a whole group
+    def group_of(fp):
+        return next((k for k in kept if fp in aliases[id(k)]), None)
+
+    for v in verdicts:
+        if v.get("verdict") != "duplicate":
+            continue
+        dup, target = group_of(v["fingerprint"]), group_of(v.get("of", ""))
+        if dup is not None and target is not None and dup is not target:
+            merge_into(target, dup)
+            aliases[id(target)] |= aliases[id(dup)]
+            kept.remove(dup)
+
+    verdict_by_fp = {v["fingerprint"]: v for v in verdicts if v.get("verdict") not in ("false-positive", "duplicate")}
     for f in kept:
         v = next((verdict_by_fp[a] for a in sorted(aliases[id(f)]) if a in verdict_by_fp), None)
-        if v and v.get("verdict") == "false-positive":
-            dropped.append(_drop(f, "false positive: %s" % v.get("reason", "")))
+        if not v:
             continue
-        if v:
-            if v.get("severity") in SEVERITIES:
-                f["severity"] = v["severity"]
-            if v.get("confidence") in CONFIDENCES:
-                f["confidence"] = v["confidence"]
-            if v.get("reason"):
-                f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
-        reviewed.append(f)
-    kept = reviewed
+        if v.get("severity") in SEVERITIES:
+            f["severity"] = v["severity"]
+        if v.get("confidence") in CONFIDENCES:
+            f["confidence"] = v["confidence"]
+        if v.get("reason"):
+            f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
 
     suppressed = {s.get("fingerprint"): s.get("reason", "") for s in suppress if isinstance(s, dict)}
     final = []

@@ -34,6 +34,36 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(final[0]["rule_id"], "core.injection.sql")
         self.assertIn("semgrep:sql", final[0]["merged_from"])
 
+    def fp_of(self, item):
+        final, _ = self.run_triage([item])
+        return final[0]["fingerprint"]
+
+    def test_false_positive_does_not_take_nearby_real_finding(self):
+        scanner = f(rule="semgrep:sql", src="scanner", tool="semgrep", line=21)
+        real = f(line=24, conf="confirmed", locations=[{"path": "src/db.js", "start_line": 24, "symbol": "search"}])
+        verdict = {"fingerprint": self.fp_of(scanner), "verdict": "false-positive", "reason": "allowlisted column"}
+        final, dropped = self.run_triage([scanner, real], verdicts=[verdict])
+        self.assertEqual([x["rule_id"] for x in final], ["core.injection.sql"])
+        self.assertEqual(len(dropped), 1)
+
+    def test_false_positive_drops_scanner_repeats_of_same_hit(self):
+        local = f(rule="semgrep:local-sql", src="scanner", tool="semgrep", line=21)
+        registry = f(rule="semgrep:registry-sql", src="scanner", tool="semgrep", line=21, area="config")
+        verdict = {"fingerprint": self.fp_of(local), "verdict": "false-positive", "reason": "constant"}
+        final, dropped = self.run_triage([local, registry], verdicts=[verdict])
+        self.assertEqual(final, [])
+        self.assertEqual(len(dropped), 2)
+
+    def test_duplicate_verdict_merges_across_areas(self):
+        scanner = f(rule="semgrep:md5", src="scanner", tool="semgrep", area="config", line=16)
+        agent = f(rule="core.auth.password-storage", area="auth", line=15, conf="confirmed")
+        verdict = {"fingerprint": self.fp_of(scanner), "verdict": "duplicate", "of": self.fp_of(agent)}
+        final, dropped = self.run_triage([scanner, agent], verdicts=[verdict])
+        self.assertEqual(len(final), 1)
+        self.assertEqual(final[0]["rule_id"], "core.auth.password-storage")
+        self.assertIn("semgrep:md5", final[0]["merged_from"])
+        self.assertEqual(dropped, [])
+
     def test_same_tool_different_rules_stay_separate(self):
         items = [f(rule="semgrep:a", src="scanner", tool="semgrep"), f(rule="semgrep:b", src="scanner", tool="semgrep", line=11)]
         final, _ = self.run_triage(items)
