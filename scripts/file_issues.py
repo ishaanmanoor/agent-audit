@@ -17,7 +17,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import configure_stdout, eprint, load_config, out_dir, read_json, safe_which, write_json  # noqa: E402
@@ -219,6 +218,7 @@ def attach_content(actions, findings, repo):
     """Render what each action will publish into the plan, so the plan id binds the content."""
     by_fp = {f["fingerprint"]: f for f in findings}
     for a in actions:
+        f = by_fp.get(a.get("fingerprint"))
         if a["action"] in ("create-issue", "update-issue", "reopen-issue"):
             a["body"] = issue_body(f)
         elif a["action"] == "create-advisory":
