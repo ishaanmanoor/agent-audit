@@ -11,14 +11,13 @@ import glob
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import miniyaml  # noqa: E402
 from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, configure_stdout, eprint, load_config,  # noqa: E402
-                        out_dir, read_json, read_text, write_json)
+                        out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import redact, redact_finding, validate  # noqa: E402
 
 INSTALL_HINTS = {
@@ -42,8 +41,11 @@ CWE_AREA = {
 }
 
 
+PROJECT = None
+
+
 def which(name):
-    return shutil.which(name) or shutil.which(name + ".exe") or shutil.which(name + ".cmd")
+    return safe_which(name, PROJECT)
 
 
 def run_cmd(cmd, cwd, timeout):
@@ -130,8 +132,7 @@ def semgrep(project, packs, cfg, raw_dir, offline):
         cmd += ["--exclude", pat.rstrip("/*") if pat.endswith("/**") else pat]
     cmd.append(".")
     code, out, err = run_cmd(cmd, project, 1200)
-    with open(os.path.join(raw_dir, "semgrep.json"), "w", encoding="utf-8") as fh:
-        fh.write(out or "")
+    write_text(os.path.join(raw_dir, "semgrep.json"), out or "")
     try:
         data = json.loads(out)
     except ValueError:
@@ -190,6 +191,8 @@ def gitleaks(project, cfg, raw_dir, git):
     if not exe:
         return None, []
     report = os.path.join(raw_dir, "gitleaks.json")
+    if os.path.lexists(report):
+        os.remove(report)
     history = (cfg.get("scanners") or {}).get("gitleaks_history", True)
     mode = "git" if (git.get("is_toplevel") and history) else "dir"
     cmd = [exe, mode, "--report-format", "json", "--report-path", report, "--redact=80",
@@ -239,8 +242,7 @@ def osv(project, cfg, raw_dir):
     if not exe:
         return None, []
     code, out, err = run_cmd([exe, "scan", "source", "-r", "--format", "json", "."], project, 900)
-    with open(os.path.join(raw_dir, "osv-scanner.json"), "w", encoding="utf-8") as fh:
-        fh.write(out or "")
+    write_text(os.path.join(raw_dir, "osv-scanner.json"), out or "")
     if code not in (0, 1) and not out.strip():
         if "no package sources found" in (err or "").lower():
             return {"status": "ran", "findings": 0, "note": "no lockfiles found"}, []
@@ -362,12 +364,12 @@ def main():
     ap.add_argument("--offline", action="store_true", help="skip Semgrep registry rulesets")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
+    global PROJECT
+    PROJECT = project
     cfg = load_config(project)
     od = out_dir(project)
-    raw_dir = os.path.join(od, "raw")
-    cand_dir = os.path.join(od, "candidates")
-    os.makedirs(raw_dir, exist_ok=True)
-    os.makedirs(cand_dir, exist_ok=True)
+    raw_dir = out_dir(project, "raw")
+    cand_dir = out_dir(project, "candidates")
     recon = read_json(os.path.join(od, "recon.json"))
     if recon is None:
         eprint("No recon.json. Run: python %s %s" % (os.path.join(TOOLKIT_ROOT, "scripts", "recon.py"), project))

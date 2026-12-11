@@ -25,10 +25,61 @@ SEVERITIES = ["critical", "high", "medium", "low"]
 CONFIDENCES = ["confirmed", "likely", "suspected"]
 
 
-def out_dir(project):
-    path = os.path.join(project, OUT_DIRNAME)
+class UnsafeOutput(RuntimeError):
+    pass
+
+
+def _inside(child, parent):
+    child, parent = os.path.normcase(os.path.realpath(child)), os.path.normcase(os.path.realpath(parent))
+    return child == parent or child.startswith(parent.rstrip(os.sep) + os.sep)
+
+
+def check_output_path(path, project):
+    """Refuse output paths that are symlinks or resolve outside the project's .security-audit."""
+    base = os.path.join(project, OUT_DIRNAME)
+    cur = os.path.abspath(path)
+    while True:
+        if os.path.islink(cur):
+            raise UnsafeOutput("refusing to write through symlink: %s" % cur)
+        if os.path.normcase(cur) == os.path.normcase(os.path.abspath(base)) or cur == os.path.dirname(cur):
+            break
+        cur = os.path.dirname(cur)
+    if os.path.exists(base) and not _inside(base, project):
+        raise UnsafeOutput("%s resolves outside the project" % base)
+
+
+def out_dir(project, sub=None):
+    path = os.path.join(project, OUT_DIRNAME, sub) if sub else os.path.join(project, OUT_DIRNAME)
+    check_output_path(path, project)
     os.makedirs(path, exist_ok=True)
     return path
+
+
+def safe_which(name, project=None):
+    """shutil.which that never resolves to the current directory or inside the audited project."""
+    import shutil
+    bad = [os.path.abspath(p) for p in (project, os.getcwd()) if p]
+    dirs = []
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or d == "." or not os.path.isabs(d):
+            continue
+        if any(_inside(d, b) for b in bad):
+            continue
+        dirs.append(d)
+    path = os.pathsep.join(dirs)
+    old = os.environ.get("NoDefaultCurrentDirectoryInExePath")
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # Windows: don't search cwd
+    try:
+        for cand in (name, name + ".exe", name + ".cmd"):
+            found = shutil.which(cand, path=path)
+            if found and not any(_inside(found, b) for b in bad):
+                return os.path.abspath(found)
+    finally:
+        if old is None:
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        else:
+            os.environ["NoDefaultCurrentDirectoryInExePath"] = old
+    return None
 
 
 def load_config(project, path=None):
@@ -104,7 +155,17 @@ def read_json(path, default=None):
         return json.load(fh)
 
 
+def write_text(path, text):
+    if os.path.islink(path):
+        raise UnsafeOutput("refusing to write through symlink: %s" % path)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+
+
 def write_json(path, data):
+    if os.path.islink(path):
+        raise UnsafeOutput("refusing to write through symlink: %s" % path)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(data, fh, indent=2, ensure_ascii=False)

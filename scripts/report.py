@@ -11,12 +11,16 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib.common import CONFIDENCES, SEVERITIES, configure_stdout, out_dir, read_json, read_text  # noqa: E402
+from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, out_dir, read_json, read_text,  # noqa: E402
+                        safe_which, write_text)
 
 
 def commit(project):
     try:
-        p = subprocess.run(["git", "-C", project, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=20)
+        git = safe_which("git", project)
+        if not git:
+            return ""
+        p = subprocess.run([git, "-C", project, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=20)
         return p.stdout.strip() if p.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -126,8 +130,7 @@ def main():
     text = render(project, doc, read_json(os.path.join(od, "recon.json"), {}),
                   read_json(os.path.join(od, "tools.json"), []), read_text(os.path.join(od, "notes.md")))
     path = os.path.join(od, "security-report.md")
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
+    write_text(path, text)
     print("Wrote %s (%d findings)" % (path, len(doc.get("findings", []))))
 
 

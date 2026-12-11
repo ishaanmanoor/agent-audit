@@ -10,13 +10,14 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import miniyaml  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, configure_stdout, iter_files, load_config,  # noqa: E402
-                        out_dir, read_text, write_json)
+from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
+                        iter_files, load_config, out_dir, read_text, safe_which, write_json)
 
 LANGS = {
     ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
@@ -133,8 +134,11 @@ def match_pack(pack, project, all_deps, rpaths, source_texts):
 
 
 def git_info(project):
+    git = safe_which("git", project)
+    if not git:
+        return {"is_repo": False}
     try:
-        top = subprocess.run(["git", "-C", project, "rev-parse", "--show-toplevel"],
+        top = subprocess.run([git, "-C", project, "rev-parse", "--show-toplevel"],
                              capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return {"is_repo": False}
@@ -142,6 +146,33 @@ def git_info(project):
         return {"is_repo": False}
     toplevel = os.path.normcase(os.path.abspath(top.stdout.strip()))
     return {"is_repo": True, "is_toplevel": toplevel == os.path.normcase(os.path.abspath(project))}
+
+
+RUN_STATE = ["candidates", "raw", "verdicts.json", "findings.json", "security-report.md", "tools.json",
+             "recon.json", "notes.md", "requests.log", "issues-plan.json"]
+
+
+def fresh_run(project):
+    """Refuse audit state that came with the repo; archive the previous run to previous/."""
+    base = os.path.join(project, OUT_DIRNAME)
+    git = safe_which("git", project)
+    if git and os.path.lexists(base):
+        p = subprocess.run([git, "-C", project, "ls-files", "--", OUT_DIRNAME], capture_output=True, text=True, timeout=30)
+        if p.returncode == 0 and p.stdout.strip():
+            eprint("%s/ is tracked in git. Audit state from the repo can hide findings, so the audit stops here.\n"
+                   "Untrack it (git rm -r --cached %s) and add it to .gitignore, then re-run." % (OUT_DIRNAME, OUT_DIRNAME))
+            sys.exit(3)
+    od = out_dir(project)
+    present = [n for n in RUN_STATE if os.path.lexists(os.path.join(od, n))]
+    if not present:
+        return
+    prev = os.path.join(od, "previous")
+    check_output_path(prev, project)
+    if os.path.isdir(prev):
+        shutil.rmtree(prev)
+    os.makedirs(prev)
+    for name in present:
+        os.replace(os.path.join(od, name), os.path.join(prev, name))
 
 
 def run(project, cfg):
@@ -244,6 +275,7 @@ def main():
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     cfg = load_config(project, args.config)
+    fresh_run(project)
     result = run(project, cfg)
     out = args.out or os.path.join(out_dir(project), "recon.json")
     write_json(out, result)
