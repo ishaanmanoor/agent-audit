@@ -105,3 +105,18 @@ class ExcludeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ManifestLineTest(unittest.TestCase):
+    def test_direct_and_indirect(self):
+        import tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+        import scan
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "requirements.txt"), "w") as fh:
+                fh.write("fastapi==0.115\n# starlette is pulled in\npython_multipart>=0.0.20\npyjwt[crypto]==2.10\n")
+            self.assertEqual(scan.manifest_line(d, "requirements.txt", "fastapi"), 1)
+            self.assertEqual(scan.manifest_line(d, "requirements.txt", "python-multipart"), 3)
+            self.assertEqual(scan.manifest_line(d, "requirements.txt", "pyjwt"), 4)
+            self.assertIsNone(scan.manifest_line(d, "requirements.txt", "starlette"))
+            self.assertIsNone(scan.manifest_line(d, "poetry.lock", "fastapi"))

@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import miniyaml  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, configure_stdout, eprint, is_excluded, load_config,  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, load_config,  # noqa: E402
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
 
@@ -299,10 +299,37 @@ def osv(project, cfg, raw_dir):
             best = max((float(g.get("max_severity") or 0) for g in groups), default=0.0)
             ids = sorted({(g.get("ids") or ["?"])[0] for g in groups}) or [v.get("id") for v in vulns]
             summaries = [v.get("summary", "") for v in vulns if v.get("summary")][:3]
-            findings.append(dep_finding("osv-scanner", p.get("ecosystem", ""), p.get("name", "?"),
-                                        p.get("version", "?"), sev_from_cvss(best) if best else "medium",
-                                        ids, summaries, src))
+            sev = sev_from_cvss(best) if best else "medium"
+            name = p.get("name", "?")
+            f = dep_finding("osv-scanner", p.get("ecosystem", ""), name, p.get("version", "?"), sev, ids, summaries, src)
+            line = manifest_line(project, src, name)
+            if line:
+                f["locations"][0]["start_line"] = line
+            elif os.path.basename(src).lower() not in LOCKFILES:
+                # not named in a manifest without a lockfile: osv-scanner resolved the version itself
+                f["confidence"] = "suspected"
+                if SEVERITIES.index(sev) < SEVERITIES.index("medium"):
+                    f["severity"] = "medium"
+                f["description"] += (" This is an indirect dependency and the project has no lockfile, so the "
+                                     "version was resolved by osv-scanner and may differ from what gets installed.")
+            findings.append(f)
     return {"status": "ran", "findings": len(findings)}, findings
+
+
+LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "poetry.lock",
+             "pipfile.lock", "uv.lock", "pdm.lock", "cargo.lock", "go.sum", "composer.lock", "gemfile.lock",
+             "packages.lock.json", "mix.lock", "pubspec.lock"}
+
+
+def manifest_line(project, src, name):
+    """Line where a manifest names the package directly, else None."""
+    if not src or os.path.basename(src).lower() in LOCKFILES:
+        return None
+    pat = re.compile(r"(^|[\s\"'\[,])%s($|[\s\"'=<>~!\[;:@,])" % re.escape(name).replace(r"\-", "[-_.]"), re.I)
+    for i, ln in enumerate(read_text(os.path.join(project, src)).splitlines(), 1):
+        if pat.search(ln.split("#")[0]):
+            return i
+    return None
 
 
 def dep_finding(tool, eco, name, ver, sev, ids, summaries, path):
