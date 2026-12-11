@@ -1,0 +1,144 @@
+"""Finding helpers: schema validation, redaction, fingerprints."""
+import hashlib
+import json
+import os
+import re
+
+from .common import TOOLKIT_ROOT, read_text
+
+SCHEMA_PATH = os.path.join(TOOLKIT_ROOT, "schema", "finding.json")
+_schema_cache = None
+
+
+def schema():
+    global _schema_cache
+    if _schema_cache is None:
+        with open(SCHEMA_PATH, encoding="utf-8") as fh:
+            _schema_cache = json.load(fh)
+    return _schema_cache
+
+
+# --- validation (the subset of JSON Schema that finding.json uses) ---
+
+_TYPES = {
+    "object": dict, "array": list, "string": str, "integer": int, "boolean": bool,
+}
+
+
+def validate(obj, node=None, path="$"):
+    """Return a list of error strings. Empty means valid."""
+    node = schema() if node is None else node
+    errors = []
+    if "enum" in node and obj not in node["enum"]:
+        return ["%s: %r not in %s" % (path, obj, node["enum"])]
+    t = node.get("type")
+    if t:
+        py = _TYPES[t]
+        if not isinstance(obj, py) or (t == "integer" and isinstance(obj, bool)):
+            return ["%s: expected %s" % (path, t)]
+    if isinstance(obj, str):
+        if "minLength" in node and len(obj) < node["minLength"]:
+            errors.append("%s: shorter than %d" % (path, node["minLength"]))
+        if "maxLength" in node and len(obj) > node["maxLength"]:
+            errors.append("%s: longer than %d" % (path, node["maxLength"]))
+        if "pattern" in node and not re.search(node["pattern"], obj):
+            errors.append("%s: does not match %s" % (path, node["pattern"]))
+    if isinstance(obj, int) and "minimum" in node and obj < node["minimum"]:
+        errors.append("%s: below %d" % (path, node["minimum"]))
+    if isinstance(obj, list):
+        if "minItems" in node and len(obj) < node["minItems"]:
+            errors.append("%s: needs at least %d items" % (path, node["minItems"]))
+        if "items" in node:
+            for i, item in enumerate(obj):
+                errors += validate(item, node["items"], "%s[%d]" % (path, i))
+    if isinstance(obj, dict):
+        props = node.get("properties", {})
+        for key in node.get("required", []):
+            if key not in obj:
+                errors.append("%s: missing %s" % (path, key))
+        for key, val in obj.items():
+            if key in props:
+                errors += validate(val, props[key], "%s.%s" % (path, key))
+            elif node.get("additionalProperties") is False:
+                errors.append("%s: unexpected field %s" % (path, key))
+    return errors
+
+
+# --- redaction ---
+
+_SECRET_PATTERNS = [
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[0-9A-Za-z]{10,}"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}"),
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{35}"),
+    re.compile(r"\bsb_secret_[A-Za-z0-9_-]{10,}"),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}"),
+]
+_ASSIGN = re.compile(
+    r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|"
+    r"client[_-]?secret|service[_-]?role[_-]?key|auth[_-]?token)[\w-]*[\"']?\s*[:=]\s*[\"']?)([^\"'\s,;}{)]{8,})"
+)
+_URL_CREDS = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)([^@\s/]{3,})(@)")
+
+
+def _mask(value):
+    return value[:4] + "...[redacted]"
+
+
+def redact(text):
+    if not text:
+        return text
+    for pat in _SECRET_PATTERNS:
+        text = pat.sub(lambda m: _mask(m.group(0)), text)
+    text = _ASSIGN.sub(
+        lambda m: m.group(1) + (m.group(2) if m.group(2).endswith("[redacted]") or m.group(2).startswith(("process.env", "os.environ", "env(")) else _mask(m.group(2))),
+        text,
+    )
+    text = _URL_CREDS.sub(lambda m: m.group(1) + "[redacted]" + m.group(3), text)
+    return text
+
+
+REDACT_FIELDS = ("title", "description", "impact", "reproduction", "fix", "evidence")
+
+
+def redact_finding(f):
+    for key in REDACT_FIELDS:
+        if isinstance(f.get(key), str):
+            f[key] = redact(f[key])
+    for loc in f.get("locations", []):
+        if isinstance(loc.get("snippet"), str):
+            loc["snippet"] = redact(loc["snippet"])[:400]
+    return f
+
+
+# --- fingerprints ---
+
+def _norm(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def anchor_for(loc, project):
+    if loc.get("symbol"):
+        return "sym:" + _norm(loc["symbol"])
+    line = loc.get("start_line")
+    path = loc.get("path", "")
+    if line and project and not path.startswith("url:"):
+        lines = read_text(os.path.join(project, path)).splitlines()
+        if 0 < line <= len(lines) and lines[line - 1].strip():
+            return "src:" + _norm(lines[line - 1])
+    if loc.get("snippet"):
+        return "snip:" + _norm(loc["snippet"].splitlines()[0])
+    return "line:%s" % (line or "")
+
+
+def fingerprint(finding, project=None):
+    loc = finding["locations"][0]
+    path = loc.get("path", "").replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    raw = "|".join([finding["rule_id"], path, anchor_for(loc, project)])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
