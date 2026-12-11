@@ -43,6 +43,11 @@ If you move the toolkit folder, re-run the installer.
   python.org and winget put Python, semgrep, gitleaks and osv-scanner by default. Add their
   folders: `codex exec --sandbox workspace-write --add-dir <python folder> --add-dir <scanner folder> ...`.
   The installer writes the full Python path into the skill so PATH doesn't matter.
+  Semgrep can't run inside the Codex sandbox on Windows at all: its engine opens the Windows
+  certificate store at startup and the sandbox token is denied. The audit carries on without it
+  and says so in the report. For full coverage, run `python <toolkit>/scripts/recon.py .` and
+  `python <toolkit>/scripts/scan.py .` in your own terminal first, then tell Codex the scans
+  already ran.
 - **Gemini CLI:** file tools are limited to the workspace. Either start it with
   `--include-directories /path/to/agent-audit` or let it read the toolkit through the shell
   (the skill says how). Its docs say Gemini CLI was replaced by Antigravity CLI in June

@@ -39,6 +39,14 @@ files) and say so in `notes.md`.
 
 If `.security-audit/` is not in the project's `.gitignore`, tell the user and offer to add it.
 
+### If the scans already ran
+
+Some sandboxes can't run every scanner (semgrep can't start inside the Codex sandbox on
+Windows). The user can run `recon.py` and `scan.py` in their own terminal first. If they say so,
+check that `.security-audit/recon.json` and `.security-audit/tools.json` exist and were written
+today, read them, and start at phase 3 without re-running phases 1 and 2 (recon would archive
+the scan results).
+
 ### If the scripts can't run
 
 Check first with `python3 --version` (or the Python path your adapter gave you). If no Python
