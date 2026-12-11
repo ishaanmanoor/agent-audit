@@ -146,7 +146,7 @@ def norm(text):
     return (text or "").replace("\r\n", "\n").strip()
 
 
-def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories):
+def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories, accepted=None):
     public = visibility == "public"
     to_advisory = public and gh_cfg.get("public_issues_for_high") is not True
     close_fixed = gh_cfg.get("close_fixed", True) is not False
@@ -195,8 +195,10 @@ def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories):
     if close_fixed:
         for fp, iss in sorted(by_fp.items(), key=lambda kv: kv[1]["number"]):
             if fp not in current and iss["state"].lower() == "open":
-                actions.append({"action": "close-issue", "number": iss["number"], "fingerprint": fp,
-                                "title": iss["title"]})
+                a = {"action": "close-issue", "number": iss["number"], "fingerprint": fp, "title": iss["title"]}
+                if fp in (accepted or {}):
+                    a["accepted"] = accepted[fp]
+                actions.append(a)
 
     prior = rollup_items(rollup["body"]) if rollup else {}
     fixed = [fp for fp, (done, _) in prior.items() if fp not in current or fp in {f["fingerprint"] for f in high}]
@@ -236,7 +238,7 @@ def plan_id(repo, actions, rollup):
 def describe(a):
     kind = a["action"]
     ref = "#%s " % a["number"] if "number" in a else ""
-    extra = " (%d items)" % a["count"] if "count" in a else ""
+    extra = " (%d items)" % a["count"] if "count" in a else (" (accepted risk)" if a.get("accepted") else "")
     return "%-16s %s%s%s" % (kind, ref, a.get("title", ROLLUP_TITLE), extra)
 
 
@@ -265,6 +267,10 @@ def apply(gh, repo, actions, rollup):
                 gh.edit_issue(repo, a["number"], a["body"], a["labels"])
                 gh.comment(repo, a["number"], "agent-audit found this again in the latest run.")
                 url = "#%s" % a["number"]
+            elif kind == "close-issue" and a.get("accepted"):
+                gh.comment(repo, a["number"], "Accepted as a risk in audit.config.yml: %s. Closing; agent-audit "
+                                              "reopens it when the exception expires or is removed." % a["accepted"])
+                gh.set_state(repo, a["number"], "close")
             elif kind == "close-issue":
                 gh.comment(repo, a["number"], "agent-audit no longer finds this. Closing; reopen if that's wrong.")
                 gh.set_state(repo, a["number"], "close")
@@ -316,7 +322,8 @@ def main(argv=None, gh=None):
     except RuntimeError as e:
         sys.exit("%s\nCheck 'gh auth status' and pass --repo owner/name if needed." % e)
     advisories = gh.advisories(repo)
-    actions, rollup, to_advisory = plan_actions(findings, repo, visibility, cfg, issues, advisories)
+    accepted = {a["fingerprint"]: a["reason"].split(":", 1)[-1].strip() for a in data.get("accepted") or []}
+    actions, rollup, to_advisory = plan_actions(findings, repo, visibility, cfg, issues, advisories, accepted)
     attach_content(actions, findings, repo)
     pid = plan_id(repo, actions, rollup)  # covers every body that will be published
     write_json(os.path.join(out_dir(project), "issues-plan.json"),

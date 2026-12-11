@@ -61,7 +61,13 @@ def render(project, findings_doc, recon, tools, notes):
         kind = (d.get("reason") or "other").split(":")[0]
         kinds[kind] = kinds.get(kind, 0) + 1
     why = ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
-    out.append("%d findings reported, %d dropped in triage%s." % (len(fs), len(dropped), " (%s)" % why if why else ""))
+    accepted = findings_doc.get("accepted", [])
+    out.append("%d findings reported, %s%d dropped in triage%s." % (
+        len(fs), "%d accepted as risks, " % len(accepted) if accepted else "", len(dropped), " (%s)" % why if why else ""))
+    stale = [x for x in findings_doc.get("suppressions", []) if x.get("status") != "active"]
+    if stale:
+        out.append("")
+        out.append("**%d suppression entries need attention** (see Accepted risks)." % len(stale))
     out.append("")
 
     if recon:
@@ -108,6 +114,29 @@ def render(project, findings_doc, recon, tools, notes):
                 out += ["References: " + ", ".join(f["references"]), ""]
     else:
         out += ["## Findings", "", "No findings survived triage.", ""]
+
+    sups = findings_doc.get("suppressions", [])
+    if accepted or sups:
+        out += ["## Accepted risks", ""]
+        if accepted:
+            out += ["Left out of the findings above by `suppress` in audit.config.yml.", "",
+                    "| Severity | Title | Location | Reason | Owner | Expires |", "|---|---|---|---|---|---|"]
+            for a in accepted:
+                out.append("| %s | %s | `%s%s` | %s | %s | %s |" % (
+                    a.get("severity", "?"), esc(a["title"]), a["path"], ":%s" % a["line"] if a.get("line") else "",
+                    esc(a["reason"].split(":", 1)[-1].strip()), esc(a.get("owner") or "-"), a.get("expires") or "never"))
+            out.append("")
+        problems = {"expired": "expired, the finding is reported again",
+                    "unmatched": "matches no finding: fixed, or the code changed and the fingerprint moved",
+                    "invalid": "not applied"}
+        for x in sups:
+            if x.get("status") in problems:
+                out.append("- Suppression #%d `%s` %s%s%s" % (
+                    x["index"], x.get("fingerprint") or "?", problems[x["status"]],
+                    " (expired %s)" % x["expires"] if x["status"] == "expired" else "",
+                    ": %s" % x["problem"] if x.get("problem") else ""))
+        if any(x.get("status") in problems for x in sups):
+            out.append("")
 
     out += ["## Scope and limits", ""]
     out.append(notes.strip() if notes.strip() else "_The agent did not write notes.md for this run._")
