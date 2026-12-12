@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import miniyaml  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, load_config,  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, iter_files, load_config,  # noqa: E402
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
 
@@ -281,13 +281,17 @@ def osv(project, cfg, raw_dir):
     write_text(os.path.join(raw_dir, "osv-scanner.json"), out or "")
     if code not in (0, 1) and not out.strip():
         if "no package sources found" in (err or "").lower():
-            return {"status": "ran", "findings": 0, "note": "no lockfiles found"}, []
+            cov = dependency_coverage(project, cfg, set())
+            return {"status": "ran", "findings": 0, "coverage": cov,
+                    "note": coverage_note(cov) or "no dependency files found"}, []
         return {"status": "failed", "note": (err or "").strip()[-300:]}, []
     try:
         data = json.loads(out) if out.strip() else {"results": []}
     except ValueError:
         return {"status": "failed", "note": "bad JSON"}, []
     findings = []
+    scanned = {os.path.relpath(r.get("source", {}).get("path", ""), project).replace("\\", "/")
+               for r in data.get("results", [])}
     for res in data.get("results", []):
         src = os.path.relpath(res.get("source", {}).get("path", ""), project).replace("\\", "/")
         for pkg in res.get("packages", []):
@@ -313,7 +317,59 @@ def osv(project, cfg, raw_dir):
                 f["description"] += (" This is an indirect dependency and the project has no lockfile, so the "
                                      "version was resolved by osv-scanner and may differ from what gets installed.")
             findings.append(f)
-    return {"status": "ran", "findings": len(findings)}, findings
+    cov = dependency_coverage(project, cfg, scanned)
+    status = {"status": "ran", "findings": len(findings), "coverage": cov}
+    if coverage_note(cov):
+        status["note"] = coverage_note(cov)
+    return status, findings
+
+
+# manifest -> lockfiles that pin its full tree; a manifest with none of these was not fully checked
+MANIFEST_LOCKS = {
+    "package.json": ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"],
+    "pyproject.toml": ["poetry.lock", "uv.lock", "pdm.lock", "pylock.toml"],
+    "Pipfile": ["Pipfile.lock"],
+    "setup.py": [],
+    "Gemfile": ["Gemfile.lock"],
+    "composer.json": ["composer.lock"],
+    "Cargo.toml": ["Cargo.lock"],
+}
+DECLARES_DEPS = re.compile(r"dependencies|install_requires|\[packages\]|^\s*gem\s|\"require\"|\[dependencies\]", re.M)
+
+
+def dependency_coverage(project, cfg, scanned):
+    """Which dependency manifests the scan covered, which it couldn't, and which pin loosely.
+
+    not_checked: declares dependencies but has no lockfile osv-scanner can read.
+    unpinned: a requirements file with ranges, so versions (and all indirect ones) are guesses.
+    """
+    not_checked, unpinned = [], []
+    for rpath, apath in iter_files(project, cfg.get("exclude"), max_bytes=2_000_000):
+        base = os.path.basename(rpath)
+        folder = os.path.dirname(apath)
+        if base in MANIFEST_LOCKS:
+            if any(os.path.exists(os.path.join(folder, lock)) for lock in MANIFEST_LOCKS[base]):
+                continue
+            if rpath in scanned or not DECLARES_DEPS.search(read_text(apath)):
+                continue
+            if base in ("pyproject.toml", "setup.py") and glob.glob(os.path.join(folder, "requirements*.txt")):
+                continue  # deps pinned in requirements files next to it, which are scanned
+            not_checked.append(rpath)
+        elif re.match(r"requirements.*\.(txt|in)$", base, re.I):
+            reqs = [ln.split("#")[0].strip() for ln in read_text(apath).splitlines()]
+            reqs = [r for r in reqs if r and not r.startswith(("-", "git+", "http"))]
+            if any("==" not in r for r in reqs):
+                unpinned.append(rpath)
+    return {"scanned": sorted(x for x in scanned if x), "not_checked": not_checked, "unpinned": unpinned}
+
+
+def coverage_note(cov):
+    parts = []
+    if cov["not_checked"]:
+        parts.append("NOT CHECKED (no lockfile): %s" % ", ".join(cov["not_checked"][:5]))
+    if cov["unpinned"]:
+        parts.append("version ranges, results are guesses: %s" % ", ".join(cov["unpinned"][:5]))
+    return "; ".join(parts)
 
 
 LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "poetry.lock",
