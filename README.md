@@ -117,6 +117,31 @@ On a public repo, anyone who can read the repo can see code scanning annotations
 requests. Upload with `--max-severity medium` there and report critical and high findings
 privately (the issue filer uses draft security advisories for them).
 
+## CI (scanner-only)
+
+[ci/agent-audit-scan.yml](ci/agent-audit-scan.yml) is an optional GitHub Actions workflow. Copy it to
+`.github/workflows/` in your project. It runs recon, semgrep, gitleaks, osv-scanner, the pack
+scripts, triage and the report, then uploads `security-report.md`, `findings.json`,
+`findings.sarif` and `tools.json` as a 7-day artifact. The job summary shows counts only.
+
+What it does not do:
+
+- **No agent review.** The report is labelled scanner-only. Access control, business logic and
+  other flaws that need reading the code are not covered. Run the full audit with your agent.
+- No issue filing, advisories, SARIF upload or live probes. It needs no secrets and has
+  `contents: read` only.
+- It doesn't fail the build on findings. Add a step that reads `findings.json` if you want a gate.
+
+Pinning: agent-audit is checked out at the commit in `AGENT_AUDIT_REF`, actions are pinned to
+SHAs, and gitleaks and osv-scanner downloads are checked against their published SHA-256.
+Review and bump these yourself.
+
+On a pull request the scan uses that branch's `audit.config.yml`, so a PR can widen `exclude` or
+add suppressions to hide its own findings. Treat config changes in PRs as security-relevant.
+On a public repository anyone signed in can download the artifact. gitleaks redacts secrets in it
+(the unredacted `raw/` folder is never uploaded), but the findings still describe weaknesses, so
+consider a private repository, a `workflow_dispatch`-only trigger, or deleting the upload step.
+
 ## Live testing
 
 Off unless `audit.config.yml` lists a target and you ask for it. Copy
