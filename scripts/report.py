@@ -39,6 +39,14 @@ def esc(text):
     return (text or "").replace("|", "\\|").replace("\n", " ")
 
 
+def scanner_only(findings_doc):
+    """True when triage read only scanner and pack-script candidates (no agent*.json or live-*.json)."""
+    inputs = findings_doc.get("inputs")
+    if inputs is None:  # findings.json from before inputs were recorded
+        return False
+    return not any(n.startswith(("agent", "live-")) for n in inputs)
+
+
 def render(project, findings_doc, recon, tools, notes):
     fs = findings_doc.get("findings", [])
     out = ["# Security report", ""]
@@ -46,6 +54,11 @@ def render(project, findings_doc, recon, tools, notes):
     out.append("Project: `%s`%s  " % (os.path.basename(project.rstrip("/\\")), " at commit `%s`" % c if c else ""))
     out.append("Generated: %s by agent-audit" % findings_doc.get("generated_at", "?"))
     out.append("")
+    if scanner_only(findings_doc):
+        out.append("> **Scanner-only run.** No agent review or live testing was supplied, so these results come from "
+                   "pattern scanners and dependency checks alone. Logic flaws such as broken access control are "
+                   "not covered, and a short list does not mean the project is secure.")
+        out.append("")
 
     out += ["## Summary", ""]
     out.append("| Severity | Confirmed | Likely | Suspected | Total |")

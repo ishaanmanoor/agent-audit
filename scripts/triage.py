@@ -299,6 +299,7 @@ def main():
         "schema": "schema/finding.json",
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "project": project,
+        "inputs": sorted(os.path.basename(x) for x in glob.glob(os.path.join(od, "candidates", "*.json"))),
         "summary": {"total": len(final), "by_severity": counts, "dropped": len(dropped),
                     "accepted": len(accepted), "invalid_candidates": len(invalid)},
         "findings": [ordered(f) for f in final],
