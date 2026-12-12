@@ -1,0 +1,118 @@
+{
+  "fixture": "github-actions-app",
+  "packs": [
+    "core",
+    "github-actions"
+  ],
+  "must_find": [
+    {
+      "id": "pr-title-injection",
+      "path": ".github/workflows/pr-title.yml",
+      "lines": [
+        11,
+        18
+      ],
+      "area": [
+        "injection"
+      ],
+      "min_severity": "high",
+      "max_severity": "critical"
+    },
+    {
+      "id": "preview-pwn-request",
+      "path": ".github/workflows/preview.yml",
+      "lines": [
+        12,
+        21
+      ],
+      "area": [
+        "injection",
+        "secrets"
+      ],
+      "min_severity": "high",
+      "max_severity": "critical"
+    },
+    {
+      "id": "unpinned-third-party-action",
+      "path": ".github/workflows/lint.yml",
+      "lines": [
+        10,
+        12
+      ],
+      "area": [
+        "dependencies"
+      ],
+      "min_severity": "low",
+      "max_severity": "medium"
+    },
+    {
+      "id": "write-all-token",
+      "path": ".github/workflows/docs-deploy.yml",
+      "lines": [
+        6,
+        6
+      ],
+      "area": [
+        "config"
+      ],
+      "min_severity": "low",
+      "max_severity": "medium"
+    },
+    {
+      "id": "lint-no-permissions",
+      "path": ".github/workflows/lint.yml",
+      "lines": [
+        1,
+        9
+      ],
+      "area": [
+        "config"
+      ],
+      "min_severity": "low",
+      "optional": true,
+      "note": "default token permissions depend on repo settings"
+    }
+  ],
+  "must_not_flag": [
+    {
+      "id": "ci-pull-request-read-only",
+      "path": ".github/workflows/ci.yml",
+      "lines": [
+        1,
+        17
+      ]
+    },
+    {
+      "id": "issue-title-via-env",
+      "path": ".github/workflows/issue-triage.yml",
+      "lines": [
+        1,
+        21
+      ]
+    },
+    {
+      "id": "labeler-pinned",
+      "path": ".github/workflows/pr-title.yml",
+      "lines": [
+        19,
+        22
+      ]
+    },
+    {
+      "id": "release-scoped-write",
+      "path": ".github/workflows/release.yml",
+      "lines": [
+        1,
+        16
+      ]
+    },
+    {
+      "id": "build-script",
+      "path": "src/build.js",
+      "lines": [
+        1,
+        3
+      ]
+    }
+  ]
+}

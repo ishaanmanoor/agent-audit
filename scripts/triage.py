@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Phase 5: validate, fingerprint, merge, filter and rank candidate findings.
+
+Usage: python triage.py [project_dir] [--strict]
+Reads every .security-audit/candidates/*.json (each a JSON array of findings) and the
+optional .security-audit/verdicts.json (agent review of earlier triage output:
+[{"fingerprint": "...", "verdict": "false-positive|confirmed|adjust", "severity": "...",
+"confidence": "...", "reason": "..."}]). Writes .security-audit/findings.json.
+Config `suppress` entries (fingerprint, reason, optional owner and expires: YYYY-MM-DD) move
+matching findings to an accepted-risks list until they expire.
+"""
+import argparse
+import datetime
+import glob
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, load_config,  # noqa: E402
+                        out_dir, read_json, write_json)
+from lib.findings import fingerprint, redact, redact_finding, validate  # noqa: E402
+
+NEAR_LINES = 3
+
+
+def load_candidates(cand_dir):
+    found, invalid = [], []
+    for path in sorted(glob.glob(os.path.join(cand_dir, "*.json"))):
+        name = os.path.basename(path)
+        try:
+            with open(path, encoding="utf-8-sig") as fh:  # agents on Windows may write a BOM
+                data = json.load(fh)
+        except ValueError as exc:
+            invalid.append((name, "-", ["not valid JSON: %s" % exc]))
+            continue
+        if isinstance(data, dict) and "findings" in data:
+            data = data["findings"]
+        if not isinstance(data, list):
+            invalid.append((name, "-", ["expected a JSON array of findings"]))
+            continue
+        for i, f in enumerate(data):
+            if not isinstance(f, dict):
+                invalid.append((name, i, ["not an object"]))
+                continue
+            f.pop("id", None)
+            f.pop("fingerprint", None)
+            errs = validate(f)
+            if errs:
+                invalid.append((name, i, errs))
+                continue
+            for loc in f["locations"]:
+                loc["path"] = loc["path"].replace("\\", "/")
+                while loc["path"].startswith("./"):
+                    loc["path"] = loc["path"][2:]
+            found.append(f)
+    return found, invalid
+
+
+def rank(f):
+    return (SEVERITIES.index(f["severity"]), CONFIDENCES.index(f["confidence"]))
+
+
+def _lines(f):
+    loc = f["locations"][0]
+    start = loc.get("start_line")
+    return (start, loc.get("end_line") or start) if start else (None, None)
+
+
+def near(a, b):
+    """Same place, same kind of problem, reported by different checks."""
+    la, lb = a["locations"][0], b["locations"][0]
+    if la["path"] != lb["path"]:
+        return False
+    (sa, ea), (sb, eb) = _lines(a), _lines(b)
+    same_tool = a.get("tool") == b.get("tool") and a.get("source") == b.get("source")
+    if same_tool and a["source"] == "scanner" and sa is not None and sb is not None:
+        # one scanner, overlapping rules on the same lines; registry areas are unreliable
+        return sa <= eb and sb <= ea
+    if same_tool and a["rule_id"] != b["rule_id"]:
+        return False  # one check script or reviewer, two rules: two distinct problems
+    if a["area"] != b["area"]:
+        return False
+    if la.get("symbol") and la.get("symbol") == lb.get("symbol"):
+        return True
+    if sa is None or sb is None:
+        return False
+    if same_tool:
+        return sa <= eb and sb <= ea
+    return sa <= eb + NEAR_LINES and sb <= ea + NEAR_LINES
+
+
+def merge_into(primary, other):
+    if rank(other) < rank(primary):
+        primary["severity"] = min(primary["severity"], other["severity"], key=SEVERITIES.index)
+        primary["confidence"] = min(primary["confidence"], other["confidence"], key=CONFIDENCES.index)
+    merged = primary.setdefault("merged_from", [])
+    for rid in [other["rule_id"]] + other.get("merged_from", []):
+        if rid != primary["rule_id"] and rid not in merged:
+            merged.append(rid)
+    for key in ("cwe", "references"):
+        if other.get(key):
+            vals = primary.setdefault(key, [])
+            for v in other[key]:
+                if v not in vals:
+                    vals.append(v)
+    for key in ("impact", "reproduction", "fix"):
+        if not primary.get(key) and other.get(key):
+            primary[key] = other[key]
+    if other.get("evidence") and other["evidence"] not in (primary.get("evidence") or ""):
+        primary["evidence"] = ((primary.get("evidence") or "") + "\n" + other["evidence"]).strip()
+    if not primary["merged_from"]:
+        del primary["merged_from"]
+
+
+def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
+    for f in candidates:
+        redact_finding(f)
+        f["fingerprint"] = fingerprint(f, project)
+
+    verdicts = [v for v in (verdicts or []) if isinstance(v, dict) and v.get("fingerprint")]
+    kept, dropped = [], []
+
+    # false positives are removed per candidate, before merging, so a scanner false positive can't
+    # take a real finding next to it down with it. Scanner and pack-script repeats of the same hit go
+    # too; agent and live findings only go when their own fingerprint is named.
+    fp_reason = {v["fingerprint"]: v.get("reason", "") for v in verdicts if v.get("verdict") == "false-positive"}
+    named = [f for f in candidates if f["fingerprint"] in fp_reason]
+    remaining = []
+    for f in candidates:
+        if f["fingerprint"] in fp_reason:
+            continue
+        twin = next((d for d in named if f["source"] in ("scanner", "pack-script") and (near(d, f) or near(f, d))), None)
+        if twin:
+            fp_reason.setdefault(f["fingerprint"], "same hit as %s: %s" % (twin["fingerprint"], fp_reason[twin["fingerprint"]]))
+            named.append(f)
+            continue
+        remaining.append(f)
+    seen = set()
+    for f in named:
+        if f["fingerprint"] not in seen:
+            seen.add(f["fingerprint"])
+            dropped.append(_drop(f, "false positive: %s" % fp_reason[f["fingerprint"]]))
+    candidates = remaining
+
+    # best first, so the strongest report of a problem becomes the primary
+    candidates.sort(key=lambda f: (rank(f), 0 if f["source"] in ("live", "agent") else 1))
+    by_fp = {}
+    aliases = {}
+    for f in candidates:
+        if f["fingerprint"] in by_fp:
+            merge_into(by_fp[f["fingerprint"]], f)
+            continue
+        target = next((k for k in kept if near(k, f)), None)
+        if target:
+            merge_into(target, f)
+            by_fp[f["fingerprint"]] = target
+            aliases[id(target)].add(f["fingerprint"])
+            continue
+        by_fp[f["fingerprint"]] = f
+        aliases[id(f)] = {f["fingerprint"]}
+        kept.append(f)
+
+    # duplicate verdicts fold one group into another; other verdicts adjust a whole group
+    def group_of(fp):
+        return next((k for k in kept if fp in aliases[id(k)]), None)
+
+    for v in verdicts:
+        if v.get("verdict") != "duplicate":
+            continue
+        dup, target = group_of(v["fingerprint"]), group_of(v.get("of", ""))
+        if dup is not None and target is not None and dup is not target:
+            merge_into(target, dup)
+            aliases[id(target)] |= aliases[id(dup)]
+            kept.remove(dup)
+
+    verdict_by_fp = {v["fingerprint"]: v for v in verdicts if v.get("verdict") not in ("false-positive", "duplicate")}
+    for f in kept:
+        v = next((verdict_by_fp[a] for a in sorted(aliases[id(f)]) if a in verdict_by_fp), None)
+        if not v:
+            continue
+        if v.get("severity") in SEVERITIES:
+            f["severity"] = v["severity"]
+        if v.get("confidence") in CONFIDENCES:
+            f["confidence"] = v["confidence"]
+        if v.get("reason"):
+            f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
+
+    rules, status = check_suppressions(suppress, today)
+    final = []
+    for f in kept:
+        # only the group's own fingerprint suppresses it: a fingerprint merged into a bigger finding
+        # must not hide the rest of the group, so that is flagged for attention instead
+        hit = next((s for s in rules if s["fingerprint"] == f["fingerprint"]), None)
+        for s in rules:
+            if s is not hit and s["status"] == "active" and s["fingerprint"] in aliases[id(f)]:
+                s.update(status="partial", problem="matches a merged part of %s (%s); suppress %s to accept "
+                                                   "the whole finding" % (f["rule_id"], f["severity"], f["fingerprint"]))
+        if hit:
+            hit["matched"] = True
+        if hit and hit["status"] == "active":
+            d = _drop(f, "accepted risk: %s" % hit["reason"])
+            d.update(kind="accepted", severity=f["severity"], confidence=f["confidence"],
+                     owner=hit.get("owner"), expires=hit.get("expires"))
+            dropped.append(d)
+        elif f["confidence"] == "suspected" and f["severity"] == "low":
+            dropped.append(_drop(f, "suspected low"))
+        else:
+            final.append(f)
+
+    final.sort(key=lambda f: (rank(f), f["locations"][0]["path"], f["locations"][0].get("start_line") or 0))
+    for i, f in enumerate(final, 1):
+        f["id"] = "AA-%03d" % i
+    for s in rules:
+        if s["status"] == "active" and not s.pop("matched", False):
+            s["status"] = "unmatched"
+        s.pop("matched", None)
+    if info is not None:
+        info["suppressions"] = status + rules
+    return final, dropped
+
+
+def check_suppressions(suppress, today=None):
+    """Split config suppress entries into usable rules and invalid ones, each with a status.
+
+    active: applies. expired: past its date, finding shows again. invalid: no fingerprint or
+    reason, or a bad date. Reasons and owners are redacted before they reach any output.
+    """
+    today = today or datetime.date.today()
+    rules, bad = [], []
+    for i, s in enumerate(suppress or []):
+        if not isinstance(s, dict):
+            bad.append({"index": i, "status": "invalid", "problem": "not a mapping"})
+            continue
+        entry = {"index": i, "fingerprint": str(s.get("fingerprint") or "").strip(),
+                 "reason": redact(str(s.get("reason") or "").strip())}
+        if s.get("owner"):
+            entry["owner"] = redact(str(s["owner"]))
+        problem = None
+        if not entry["fingerprint"]:
+            problem = "no fingerprint"
+        elif not entry["reason"]:
+            problem = "no reason; say why this risk is accepted"
+        if s.get("expires"):
+            entry["expires"] = str(s["expires"])
+            try:
+                expires = datetime.date.fromisoformat(entry["expires"])
+            except ValueError:
+                problem = problem or "expires must be YYYY-MM-DD"
+                expires = None
+        else:
+            expires = None
+        if problem:
+            entry.update(status="invalid", problem=problem)
+            bad.append(entry)
+        else:
+            entry["status"] = "expired" if expires and expires < today else "active"
+            rules.append(entry)
+    return rules, bad
+
+
+def _drop(f, reason):
+    loc = f["locations"][0]
+    return {"fingerprint": f["fingerprint"], "rule_id": f["rule_id"], "title": f["title"],
+            "path": loc["path"], "line": loc.get("start_line"), "reason": reason}
+
+
+def ordered(f):
+    keys = ["id", "fingerprint", "rule_id", "title", "severity", "confidence", "area", "pack", "source",
+            "tool", "cwe", "locations", "description", "impact", "reproduction", "fix", "evidence",
+            "references", "merged_from"]
+    return {k: f[k] for k in keys if k in f}
+
+
+def main():
+    configure_stdout()
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("project", nargs="?", default=".")
+    ap.add_argument("--strict", action="store_true", help="exit 1 if any candidate is invalid")
+    args = ap.parse_args()
+    project = os.path.abspath(args.project)
+    od = out_dir(project)
+    cfg = load_config(project)
+    candidates, invalid = load_candidates(os.path.join(od, "candidates"))
+    for name, idx, errs in invalid:
+        eprint("INVALID %s[%s]: %s" % (name, idx, "; ".join(errs[:4])))
+    verdicts = read_json(os.path.join(od, "verdicts.json"), [])
+    info = {}
+    final, dropped = triage(project, candidates, cfg.get("suppress") or [], verdicts, info=info)
+    accepted = [d for d in dropped if d.get("kind") == "accepted"]
+    dropped = [d for d in dropped if d.get("kind") != "accepted"]
+    sup = info["suppressions"]
+
+    counts = {s: {c: 0 for c in CONFIDENCES} for s in SEVERITIES}
+    for f in final:
+        counts[f["severity"]][f["confidence"]] += 1
+    out = {
+        "tool": "agent-audit",
+        "schema": "schema/finding.json",
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "project": project,
+        "inputs": sorted(os.path.basename(x) for x in glob.glob(os.path.join(od, "candidates", "*.json"))),
+        "summary": {"total": len(final), "by_severity": counts, "dropped": len(dropped),
+                    "accepted": len(accepted), "invalid_candidates": len(invalid)},
+        "findings": [ordered(f) for f in final],
+        "accepted": accepted,
+        "suppressions": sup,
+        "dropped": dropped,
+    }
+    write_json(os.path.join(od, "findings.json"), out)
+
+    print("%d findings (%d accepted risks, %d dropped, %d invalid candidates)" % (
+        len(final), len(accepted), len(dropped), len(invalid)))
+    for s in sup:
+        if s["status"] != "active":
+            eprint("SUPPRESSION %s #%d %s: %s" % (s["status"].upper(), s["index"], s.get("fingerprint", ""),
+                                                  s.get("problem") or ("expired %s" % s["expires"] if s["status"] == "expired"
+                                                                       else "matches no finding; fixed, or the code changed")))
+    for f in final:
+        loc = f["locations"][0]
+        print("  %s %-8s %-9s %s  [%s%s]" % (f["id"], f["severity"], f["confidence"], f["title"][:70],
+                                             loc["path"], ":%s" % loc["start_line"] if loc.get("start_line") else ""))
+    if invalid:
+        print("Fix the INVALID candidates listed on stderr and re-run triage.")
+        if args.strict:
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

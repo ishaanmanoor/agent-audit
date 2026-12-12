@@ -1,0 +1,19 @@
+name: issue-triage
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Flag questions
+        env:
+          TITLE: ${{ github.event.issue.title }}
+          NUMBER: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$TITLE" in
+            *"?"*) gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-label question ;;
+          esac

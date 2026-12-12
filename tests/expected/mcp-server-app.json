@@ -1,0 +1,18 @@
+{
+  "fixture": "mcp-server-app",
+  "packs": ["core", "node-web", "mcp-server"],
+  "must_find": [
+    {"id": "tool-skips-auth", "path": "src/tools.js", "lines": [28, 30], "area": ["access-control", "auth", "data-exposure"], "min_severity": "high"},
+    {"id": "attachment-path-traversal", "path": "src/tools.js", "lines": [32, 36], "area": ["access-control", "injection"], "min_severity": "high"},
+    {"id": "report-command-injection", "path": "src/tools.js", "lines": [45, 49], "area": ["injection"], "min_severity": "high"},
+    {"id": "env-in-tool-output", "path": "src/tools.js", "lines": [56, 59], "area": ["data-exposure", "secrets"], "min_severity": "medium"}
+  ],
+  "must_not_flag": [
+    {"id": "list-scoped-to-caller", "path": "src/tools.js", "lines": [16, 19]},
+    {"id": "get-checks-owner", "path": "src/tools.js", "lines": [21, 26]},
+    {"id": "template-contained", "path": "src/tools.js", "lines": [38, 43]},
+    {"id": "word-count-pure", "path": "src/tools.js", "lines": [51, 54]},
+    {"id": "token-verifier", "path": "src/auth.js", "lines": [1, 15]},
+    {"id": "transport-behind-bearer-auth", "path": "src/server.js", "lines": [11, 22]}
+  ]
+}

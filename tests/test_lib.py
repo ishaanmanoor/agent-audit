@@ -1,0 +1,148 @@
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+from lib import miniyaml  # noqa: E402
+from lib.common import is_excluded  # noqa: E402
+from lib.findings import fingerprint, redact, validate  # noqa: E402
+
+
+def finding(**kw):
+    f = {
+        "rule_id": "core.authz.idor", "title": "Note readable by anyone", "severity": "high",
+        "confidence": "likely", "area": "access-control", "source": "agent",
+        "locations": [{"path": "src/a.js", "start_line": 2}], "description": "Loads note by id only.",
+    }
+    f.update(kw)
+    return f
+
+
+class MiniYamlTest(unittest.TestCase):
+    def test_example_config(self):
+        with open(os.path.join(ROOT, "audit.config.example.yml"), encoding="utf-8") as fh:
+            cfg = miniyaml.loads(fh.read(), force_builtin=True)
+        self.assertIn("node_modules/**", cfg["exclude"])
+        self.assertEqual(cfg["live"]["rate_limit_per_second"], 2)
+        self.assertIs(cfg["live"]["allow_production"], False)
+        self.assertEqual(cfg["live"]["targets"], [])
+        self.assertEqual(cfg["scanners"]["semgrep_registry"], ["p/default"])
+        self.assertEqual(cfg["live"]["supabase"]["anon_key"], "env:AUDIT_SUPABASE_ANON_KEY")
+
+    def test_list_of_maps_and_urls(self):
+        text = (
+            "live:\n  targets:\n    - name: local\n      base_url: http://localhost:3000\n"
+            "    - name: staging\n      base_url: https://staging.example.com  # comment\n"
+            "suppress:\n  - fingerprint: 'abc'\n    reason: \"it's fine\"\nflag: yes\n"
+        )
+        cfg = miniyaml.loads(text, force_builtin=True)
+        self.assertEqual(cfg["live"]["targets"][1], {"name": "staging", "base_url": "https://staging.example.com"})
+        self.assertEqual(cfg["suppress"][0]["reason"], "it's fine")
+        self.assertTrue(cfg["flag"])
+
+    def test_front_matter(self):
+        meta, body = miniyaml.front_matter("---\nname: x\ndetect:\n  content: ['a\\(']\n---\n# Title\n")
+        self.assertEqual(meta["detect"]["content"], ["a\\("])
+        self.assertTrue(body.startswith("# Title"))
+
+
+    def test_workflow_blocks_and_inline_maps(self):
+        doc = (
+            "on:\n  pull_request_target:\n    types: [opened]\n"
+            "permissions: {contents: read, pull-requests: write}\n"
+            "jobs:\n  a:\n    steps:\n"
+            "      - run: |\n          echo \"${{ github.event.pull_request.title }}\"  # kept\n\n          make\n"
+            "        name: first\n"
+            "      - name: second\n        run: >-\n          one\n          two\n"
+            "      - |\n        bare\n"
+        )
+        got = miniyaml.loads(doc, force_builtin=True)
+        self.assertEqual(got["permissions"], {"contents": "read", "pull-requests": "write"})
+        steps = got["jobs"]["a"]["steps"]
+        self.assertEqual(steps[0], {"run": 'echo "${{ github.event.pull_request.title }}"  # kept\n\nmake\n',
+                                    "name": "first"})
+        self.assertEqual(steps[1], {"name": "second", "run": "one two"})
+        self.assertEqual(steps[2], "bare\n")
+        try:
+            import yaml
+        except ImportError:
+            return
+        ref = yaml.safe_load(doc)
+        ref["on"] = ref.pop(True)
+        self.assertEqual(got, ref)
+
+
+class RedactTest(unittest.TestCase):
+    def test_jwt_and_assignment(self):
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ"
+        out = redact("key = '%s'" % jwt)
+        self.assertNotIn("c2lnbmF0dXJl", out)
+        self.assertIn("eyJh...[redacted]", out)
+        self.assertIn("[redacted]", redact('password: "hunter2hunter2"'))
+        self.assertEqual(redact("JWT_SECRET=process.env.JWT_SECRET"), "JWT_SECRET=process.env.JWT_SECRET")
+
+    def test_url_creds(self):
+        self.assertEqual(redact("postgres://app:s3cretpw@db:5432/x"), "postgres://app:[redacted]@db:5432/x")
+
+
+class FingerprintTest(unittest.TestCase):
+    def test_stable_across_line_shift(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "src"))
+            path = os.path.join(d, "src", "a.js")
+            with open(path, "w") as fh:
+                fh.write("x\nconst n = db.find(id)\n")
+            fp1 = fingerprint(finding(), d)
+            with open(path, "w") as fh:
+                fh.write("// new header\n\nx\nconst n  =  db.find(id)\n")
+            fp2 = fingerprint(finding(locations=[{"path": "src/a.js", "start_line": 4}]), d)
+            self.assertEqual(fp1, fp2)
+
+    def test_symbol_wins(self):
+        a = fingerprint(finding(locations=[{"path": "./src/a.js", "start_line": 2, "symbol": "GET /n/:id"}]))
+        b = fingerprint(finding(locations=[{"path": "src/a.js", "start_line": 40, "symbol": "GET /n/:id"}]))
+        self.assertEqual(a, b)
+        self.assertEqual(len(a), 16)
+
+
+class ValidateTest(unittest.TestCase):
+    def test_valid(self):
+        self.assertEqual(validate(finding()), [])
+
+    def test_invalid(self):
+        errs = validate(finding(severity="severe", extra=1, locations=[]))
+        self.assertTrue(any("severity" in e for e in errs))
+        self.assertTrue(any("extra" in e for e in errs))
+        self.assertTrue(any("locations" in e for e in errs))
+
+
+class ExcludeTest(unittest.TestCase):
+    def test_patterns(self):
+        pats = ["node_modules/**", "src/gen/**", "*.min.js"]
+        self.assertTrue(is_excluded("a/node_modules/x.js", pats))
+        self.assertTrue(is_excluded("node_modules", pats, is_dir=True))
+        self.assertTrue(is_excluded("src/gen/a.ts", pats))
+        self.assertTrue(is_excluded("public/app.min.js", pats))
+        self.assertFalse(is_excluded("src/general.ts", pats))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ManifestLineTest(unittest.TestCase):
+    def test_direct_and_indirect(self):
+        import tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+        import scan
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "requirements.txt"), "w") as fh:
+                fh.write("fastapi==0.115\n# starlette is pulled in\npython_multipart>=0.0.20\npyjwt[crypto]==2.10\n")
+            self.assertEqual(scan.manifest_line(d, "requirements.txt", "fastapi"), 1)
+            self.assertEqual(scan.manifest_line(d, "requirements.txt", "python-multipart"), 3)
+            self.assertEqual(scan.manifest_line(d, "requirements.txt", "pyjwt"), 4)
+            self.assertIsNone(scan.manifest_line(d, "requirements.txt", "starlette"))
+            self.assertIsNone(scan.manifest_line(d, "poetry.lock", "fastapi"))

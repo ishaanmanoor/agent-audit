@@ -1,0 +1,111 @@
+# agent-audit, scanner-only. Copy to .github/workflows/agent-audit-scan.yml in your project.
+#
+# Runs recon, the installed scanners (semgrep, gitleaks, osv-scanner, pack scripts), triage and the
+# report. It does NOT run the agent review, so the report is labelled scanner-only: logic flaws
+# such as broken access control are out of reach. Run the full audit with your coding agent for that.
+#
+# It never files issues or advisories and holds no secrets. On a public repository anyone signed in
+# can download the artifact, so read the README section "CI (scanner-only)" before enabling it there.
+name: agent-audit scanners
+
+on:
+  push:
+    branches: [main]
+  pull_request:   # never pull_request_target: fork PRs get a read-only token and no secrets
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # agent-audit commit to run. Pin a full SHA you have reviewed and bump it deliberately.
+  AGENT_AUDIT_REF: 883f548089ab32c961d4e35185d098155a4f809a
+  # Scanner versions and the SHA-256 of each release download. Remove an install step to skip
+  # that scanner; the report lists it as missing instead of failing.
+  SEMGREP_VERSION: "1.189.0"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  OSV_SCANNER_VERSION: "2.7.1"
+  OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out project
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          path: app
+          fetch-depth: 0   # gitleaks scans history; set scanners.gitleaks_history: false to skip
+          persist-credentials: false
+
+      - name: Check out agent-audit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ishaanmanoor/agent-audit
+          ref: ${{ env.AGENT_AUDIT_REF }}
+          path: agent-audit
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install semgrep
+        run: python -m pip install --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
+
+      - name: Install gitleaks
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Install osv-scanner
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/bin/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/osv-scanner"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Scan
+        run: |
+          python agent-audit/scripts/recon.py app
+          python agent-audit/scripts/scan.py app
+          python agent-audit/scripts/triage.py app
+          python agent-audit/scripts/report.py app
+          python agent-audit/scripts/sarif.py app
+
+      - name: Summary (counts only)
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          doc = json.load(open("app/.security-audit/findings.json", encoding="utf-8"))
+          tools = json.load(open("app/.security-audit/tools.json", encoding="utf-8"))
+          print("## agent-audit (scanner-only)\n")
+          print("No agent review was run. Details are in the security-audit artifact.\n")
+          print("| Severity | Findings |\n|---|---|")
+          for sev, row in doc["summary"]["by_severity"].items():
+              print("| %s | %d |" % (sev, sum(row.values())))
+          print("\n| Scanner | Status |\n|---|---|")
+          for t in tools:
+              print("| %s | %s |" % (t["name"], t["status"]))
+          EOF
+
+      # Redacted results only. raw/ holds unredacted scanner output and is never uploaded.
+      - name: Upload report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: security-audit
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            app/.security-audit/security-report.md
+            app/.security-audit/findings.json
+            app/.security-audit/findings.sarif
+            app/.security-audit/tools.json

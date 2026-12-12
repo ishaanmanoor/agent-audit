@@ -1,0 +1,204 @@
+# agent-audit
+
+A security review that runs inside the coding agent you already use. Open your project in
+Claude Code, Codex, Gemini CLI, Kimi Code or Cursor, say "run the security review", and the
+agent maps the stack, runs the scanners you have installed, reads the code for what scanners
+miss, ranks what it finds and (after you approve) files GitHub issues.
+
+- **No API keys, no hosted service.** It is instructions plus local Python scripts. Your agent
+  does the reading on your own plan.
+- **One audit, every agent.** The logic lives in [AUDIT.md](AUDIT.md). Each agent gets a thin
+  adapter that points at it.
+- **Stack packs.** A core pack runs everywhere. Packs for Supabase, MCP servers and Node web
+  apps load only when their stack is detected.
+- **Safe by default.** Live testing only touches targets you list. Production needs an explicit
+  opt-in plus a typed confirmation.
+- **Low noise.** Findings are scored on severity and confidence, suspected lows are dropped,
+  duplicates merge, and reruns update existing issues instead of opening new ones.
+
+## Setup
+
+You need Python 3.9+ and git. Everything else is optional.
+
+```sh
+git clone https://github.com/ishaanmanoor/agent-audit.git
+```
+
+Optional scanners. The audit uses whichever are installed and lists the rest in the report.
+
+| Tool | What it finds | Install |
+|---|---|---|
+| semgrep | risky code patterns | `pipx install semgrep` or `pip install semgrep` |
+| gitleaks | secrets, including git history | `brew install gitleaks`, `winget install Gitleaks.Gitleaks`, or a release binary |
+| osv-scanner | vulnerable dependencies, any ecosystem | `brew install osv-scanner`, `winget install Google.OSVScanner`, or `go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest` |
+| npm audit / pip-audit | fallback dependency checks | ships with npm / `pip install pip-audit` |
+| gh | filing GitHub issues | https://cli.github.com, then `gh auth login` |
+
+## Run it
+
+Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add ishaanmanoor/agent-audit
+claude plugin install agent-audit@agent-audit
+```
+
+Then in your project: `/agent-audit:audit` or just "run the security review".
+
+### Codex, Gemini CLI, Kimi Code, Cursor
+
+```sh
+cd your-project
+python /path/to/agent-audit/scripts/install.py --agent codex     # or gemini, kimi, cursor, all
+```
+
+This writes a skill to `.agents/skills/agent-audit/` (Codex, Gemini, Kimi) or a rule and
+command to `.cursor/` (Cursor), with the toolkit path filled in. It never overwrites a file it
+did not create. Then ask the agent to "run the security review".
+See [adapters/README.md](adapters/README.md) for per-agent details and user-wide installs.
+
+### What you get
+
+Everything lands in `.security-audit/` in your project (the installer adds it to `.gitignore`):
+
+- `security-report.md`: ranked findings with impact, reproduction and fix
+- `findings.json`: the same findings, one object per [schema/finding.json](schema/finding.json)
+- `recon.json`, `tools.json`, `raw/`: what was detected, which scanners ran, their raw output
+- `findings.sarif` (optional, `scripts/sarif.py`): for GitHub code scanning and other SARIF tools
+
+GitHub issues are only filed after you approve the list in chat, and the first run is a dry
+run that shows exactly what would be filed.
+
+## GitHub issues
+
+After the report, ask the agent to file issues. It shows a dry run first and files only after
+you approve it in chat.
+
+```sh
+python scripts/file_issues.py <project>                        # dry run, prints a plan id
+python scripts/file_issues.py <project> --apply --plan-id <id> # file exactly that plan
+```
+
+Critical and high findings get one issue each; medium and low share one checklist issue.
+On public repos, critical and high go to draft security advisories instead. Reruns update,
+reopen and close issues by fingerprint, so nothing is filed twice. Needs the
+[GitHub CLI](https://cli.github.com) signed in.
+
+## Code scanning (SARIF)
+
+```sh
+python scripts/sarif.py <project>                      # writes .security-audit/findings.sarif
+python scripts/sarif.py <project> --max-severity medium  # leave out critical and high
+```
+
+SARIF 2.1.0 with stable rule ids, file locations, severity and a fingerprint per finding.
+Messages are redacted again and code snippets, evidence and reproduction steps are left out.
+Findings with no file location (live probes against URLs) are left out and counted.
+
+To upload to GitHub code scanning, from a workflow:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write   # the only write permission the upload needs
+steps:
+  - uses: github/codeql-action/upload-sarif@v3
+    with:
+      sarif_file: .security-audit/findings.sarif
+      category: agent-audit
+```
+
+or with a fine-grained token that has only "Code scanning alerts: write" on that repo:
+`gh api repos/OWNER/REPO/code-scanning/sarifs -f commit_sha=... -f ref=refs/heads/main -f sarif="$(gzip -c findings.sarif | base64 -w0)"`.
+
+On a public repo, anyone who can read the repo can see code scanning annotations on pull
+requests. Upload with `--max-severity medium` there and report critical and high findings
+privately (the issue filer uses draft security advisories for them).
+
+## CI (scanner-only)
+
+[ci/agent-audit-scan.yml](ci/agent-audit-scan.yml) is an optional GitHub Actions workflow. Copy it to
+`.github/workflows/` in your project. It runs recon, semgrep, gitleaks, osv-scanner, the pack
+scripts, triage and the report, then uploads `security-report.md`, `findings.json`,
+`findings.sarif` and `tools.json` as a 7-day artifact. The job summary shows counts only.
+
+What it does not do:
+
+- **No agent review.** The report is labelled scanner-only. Access control, business logic and
+  other flaws that need reading the code are not covered. Run the full audit with your agent.
+- No issue filing, advisories, SARIF upload or live probes. It needs no secrets and has
+  `contents: read` only.
+- It doesn't fail the build on findings. Add a step that reads `findings.json` if you want a gate.
+
+Pinning: agent-audit is checked out at the commit in `AGENT_AUDIT_REF`, actions are pinned to
+SHAs, and gitleaks and osv-scanner downloads are checked against their published SHA-256.
+Review and bump these yourself.
+
+On a pull request the scan uses that branch's `audit.config.yml`, so a PR can widen `exclude` or
+add suppressions to hide its own findings. Treat config changes in PRs as security-relevant.
+On a public repository anyone signed in can download the artifact. gitleaks redacts secrets in it
+(the unredacted `raw/` folder is never uploaded), but the findings still describe weaknesses, so
+consider a private repository, a `workflow_dispatch`-only trigger, or deleting the upload step.
+
+## Live testing
+
+Off unless `audit.config.yml` lists a target and you ask for it. Copy
+[audit.config.example.yml](audit.config.example.yml) into your project and add local or
+staging URLs and throwaway test accounts. The agent asks you to confirm the targets, writes a
+plan of read-only requests and shows you a dry run before sending anything.
+
+```sh
+python scripts/probe.py <project>                 # dry run of .security-audit/live/plan.json
+python scripts/probe.py <project> --send          # send it
+python scripts/probe.py <project> --mcp staging --path /mcp --send   # MCP endpoint without credentials
+python packs/supabase/checks/rls_probe.py <project> --send           # Supabase tables as anon and test users
+```
+
+The scripts only contact hosts in `live.targets`, never follow redirects, send only
+`GET`/`HEAD`/`OPTIONS` (plus MCP list calls and Supabase sign-in), apply the rate limit and
+request budget, and log every request to `.security-audit/live/requests.json`. A production
+target needs `allow_production: true` and you typing its host name at the console.
+
+## Packs
+
+| Pack | Loads when | Covers |
+|---|---|---|
+| [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config |
+| [node-web](packs/node-web/PACK.md) | Express, Next.js, Fastify, Koa, Hono | route auth, middleware order, server actions, CORS, cookies, headers |
+| [supabase](packs/supabase/PACK.md) | supabase-js, `supabase/` folder | RLS, policies, service role key exposure, storage, auth settings, edge functions, RPC |
+| [python-web](packs/python-web/PACK.md) | FastAPI, Flask, Django, Starlette | route auth, mass assignment, Django/Flask settings, CSRF, JWT verification, file serving |
+| [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners |
+| [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
+
+Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Development
+
+```sh
+python -m unittest discover -s tests -v      # unit tests, standard library only
+AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV with the real osv-scanner
+python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
+```
+
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|supabase-app|mcp-server-app|github-actions-app`.
+It copies the fixture to a temp dir, runs the agent headless and scores the result against
+`tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
+that must not be flagged.
+
+Each planted bug has a fair severity range (`min_severity`, and `max_severity`, which defaults to
+one level higher) and can set `min_confidence`. A run passes when every required bug is found
+and no decoy is flagged. Add `--strict` to also fail when a finding is rated outside its range,
+so rating everything critical doesn't pass. To score an existing run:
+
+```sh
+python tests/eval_fixture.py <project>/.security-audit/findings.json tests/expected/<fixture>.json [--strict] [--score]
+```
+
+`--score` prints one line of JSON (found, decoys, under/over-rated, calibrated, passed) for
+comparing agents and releases.
+
+## License
+
+MIT

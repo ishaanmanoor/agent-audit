@@ -1,0 +1,13 @@
+{
+  "name": "agent-audit",
+  "owner": { "name": "ishaanmanoor" },
+  "description": "agent-audit security review toolkit",
+  "plugins": [
+    {
+      "name": "agent-audit",
+      "source": "./",
+      "description": "Security review that runs inside your agent: recon, scanners, code review, ranked findings, deduplicated GitHub issues.",
+      "category": "security"
+    }
+  ]
+}

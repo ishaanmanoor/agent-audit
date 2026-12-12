@@ -1,0 +1,7 @@
+# Self-scan config: fixtures and unit tests hold deliberately fake secrets.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake secrets in tests and fixtures"
+paths = ['''^tests/''']

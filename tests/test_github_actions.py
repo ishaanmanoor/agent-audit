@@ -1,0 +1,120 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "packs", "github-actions", "checks", "workflow_audit.py")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+sys.path.insert(0, os.path.dirname(SCRIPT))
+import workflow_audit  # noqa: E402
+
+
+def audit(src):
+    found, _ = workflow_audit.audit(".github/workflows/w.yml", textwrap.dedent(src))
+    return [(f["rule_id"].split(".")[-1], f["severity"]) for f in found]
+
+
+class WorkflowAuditTest(unittest.TestCase):
+    def test_fixture_scores_with_scripts_alone(self):
+        import eval_fixture
+        import triage
+        with tempfile.TemporaryDirectory() as d:
+            proj = os.path.join(d, "app")
+            shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "github-actions-app"), proj)
+            out = os.path.join(d, "f.json")
+            subprocess.run([sys.executable, SCRIPT, proj, "--out", out], check=True, capture_output=True)
+            with open(out, encoding="utf-8") as fh:
+                final, _ = triage.triage(proj, json.load(fh), [], [])
+        with open(os.path.join(ROOT, "tests", "expected", "github-actions-app.json"), encoding="utf-8") as fh:
+            res = eval_fixture.evaluate(final, json.load(fh))
+        self.assertTrue(res["score"]["passed_strict"], res)
+
+    def test_env_indirection_is_safe(self):
+        self.assertEqual(audit("""\
+            on: issue_comment
+            permissions: {issues: write}
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - env:
+                      BODY: ${{ github.event.comment.body }}
+                    run: echo "$BODY"
+            """), [])
+
+    def test_github_script_and_severity_by_trigger(self):
+        self.assertEqual(audit("""\
+            on: issue_comment
+            permissions: {contents: read}
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/github-script@v7
+                    with:
+                      script: console.log("${{ github.event.comment.body }}")
+            """), [("expression", "high")])
+        self.assertEqual(audit("""\
+            on: push
+            permissions: {contents: read}
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: echo "${{ github.event.head_commit.message }}"
+            """), [("expression", "low")])
+
+    def test_workflow_run_checkout_and_pinning(self):
+        got = audit("""\
+            on:
+              workflow_run:
+                workflows: [ci]
+                types: [completed]
+            permissions: {contents: read}
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                    with:
+                      ref: ${{ github.event.workflow_run.head_sha }}
+                  - uses: some-org/tool@0123456789abcdef0123456789abcdef01234567
+                  - run: make
+            """)
+        self.assertEqual(got, [("untrusted-checkout", "high")])
+
+    def test_base_checkout_in_pull_request_target_is_fine(self):
+        self.assertEqual(audit("""\
+            on: pull_request_target
+            permissions: {pull-requests: write}
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                  - run: ./scripts/label.sh "${{ github.event.pull_request.number }}"
+            """), [])
+
+    def test_self_hosted_pr_and_parse_error(self):
+        self.assertIn(("self-hosted-pr", "medium"), audit("""\
+            on: pull_request
+            permissions: {contents: read}
+            jobs:
+              a:
+                runs-on: [self-hosted, linux]
+                steps:
+                  - run: make test
+            """))
+        found, inv = workflow_audit.audit("w.yml", "jobs: [unclosed\n  - x: {")
+        self.assertEqual(found, [])
+        self.assertIn("error", inv)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,21 @@
+name: pr-title
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize]
+permissions:
+  pull-requests: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check conventional title
+        run: |
+          title="${{ github.event.pull_request.title }}"
+          if ! echo "$title" | grep -Eq '^(feat|fix|docs|chore)(\(.+\))?: '; then
+            echo "Title must follow conventional commits"
+            exit 1
+          fi
+      - name: Label docs changes
+        uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,70 @@
+# agent-audit config. Copy to audit.config.yml in the project you audit.
+# Everything is optional. With no config the audit is static only.
+
+# Paths the audit skips (glob, relative to project root).
+exclude:
+  - node_modules/**
+  - dist/**
+  - build/**
+  - .next/**
+  - vendor/**
+
+# Force packs on or off. Detection picks packs automatically otherwise.
+packs:
+  enable: []        # e.g. [supabase]
+  disable: []       # e.g. [node-web]
+
+scanners:
+  # Semgrep registry rulesets to run alongside the pack rules. Set [] for offline.
+  semgrep_registry: [p/default]
+  gitleaks_history: true     # scan git history, not only the working tree
+
+# Accepted risks. A finding with one of these fingerprints moves to the report's Accepted
+# risks section and its issue is closed as accepted. reason is required; owner and expires
+# (YYYY-MM-DD) are optional. After expires the finding is reported again. The report lists
+# entries that expired or match no finding (fixed, or the code changed).
+suppress: []
+#  - fingerprint: 3f2a9c1d0b7e4a65
+#    reason: Internal admin tool, only reachable over the VPN
+#    owner: platform team
+#    expires: 2027-03-31
+
+# Live testing (phase 4). Leave empty to skip.
+live:
+  targets: []
+  #  - name: local
+  #    base_url: http://localhost:3000
+  #  - name: staging
+  #    base_url: https://staging.example.com
+  rate_limit_per_second: 2
+  max_requests: 200
+  allow_production: false    # production also needs a typed confirmation at run time
+  # Hosts that count as production. A target matching these is refused unless allowed.
+  production_hosts: []       # e.g. [example.com, api.example.com]
+
+  # Test accounts for cross-user checks. Use throwaway accounts on staging only.
+  # Values can be literal or env:AUDIT_NAME to read an AUDIT_* environment variable.
+  # Only AUDIT_* names are allowed, so a config committed to a repo cannot read other secrets.
+  # token: sent as "Authorization: Bearer <token>". headers: any other auth headers.
+  # email/password: used by the Supabase probe to sign in.
+  accounts: []
+  #  - name: alice
+  #    token: env:AUDIT_ALICE_TOKEN
+  #    email: env:AUDIT_ALICE_EMAIL
+  #    password: env:AUDIT_ALICE_PASSWORD
+  #  - name: bob
+  #    headers:
+  #      Cookie: env:AUDIT_BOB_COOKIE
+
+  # Supabase staging project. The url must also be listed in targets above.
+  supabase:
+    url: ""                  # staging project URL, e.g. https://abcd.supabase.co
+    anon_key: env:AUDIT_SUPABASE_ANON_KEY
+
+# GitHub reporting (phase 6).
+github:
+  repo: ""                   # owner/name; defaults to the repo gh detects
+  # On a public repo, critical and high findings go to draft security advisories
+  # instead of public issues. Set true to file public issues anyway.
+  public_issues_for_high: false
+  close_fixed: true          # close issues whose finding is gone, when the same checks ran

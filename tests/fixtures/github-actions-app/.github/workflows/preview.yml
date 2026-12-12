@@ -1,0 +1,20 @@
+name: preview
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: npm ci
+      - run: npm run build
+      - name: Upload preview
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+        run: npx surge dist "pr-${{ github.event.number }}-docs.surge.sh" --token "$PREVIEW_TOKEN"

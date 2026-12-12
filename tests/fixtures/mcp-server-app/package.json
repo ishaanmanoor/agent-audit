@@ -1,0 +1,12 @@
+{
+  "name": "notes-mcp",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "express": "^5.1.0",
+    "zod": "^3.25.0"
+  }
+}

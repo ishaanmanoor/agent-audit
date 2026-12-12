@@ -1,0 +1,22 @@
+# Audit output when the toolkit audits itself or a fixture
+.security-audit/
+audit.config.yml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node (fixtures are never installed)
+node_modules/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+.env
+.env.*
+!.env.example
