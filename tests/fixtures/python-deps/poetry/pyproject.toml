@@ -1,0 +1,9 @@
+[tool.poetry]
+name = "notes-service"
+version = "0.3.0"
+description = "Notes API"
+authors = ["Example Team"]
+
+[tool.poetry.dependencies]
+python = "^3.10"
+flask = "2.2.0"

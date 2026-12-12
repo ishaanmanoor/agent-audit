@@ -153,6 +153,7 @@ Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md
 
 ```sh
 python -m unittest discover -s tests -v      # unit tests, standard library only
+AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV with the real osv-scanner
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
