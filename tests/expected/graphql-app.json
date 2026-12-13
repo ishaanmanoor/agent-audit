@@ -9,7 +9,8 @@
     {"id": "query-depth-limit-unbounded", "path": "src/node/server.js", "lines": [13, 13], "area": ["abuse"], "min_severity": "medium"},
     {"id": "query-alias-limit-unbounded", "path": "src/node/server.js", "lines": [13, 13], "area": ["abuse"], "min_severity": "medium"},
     {"id": "report-search-sql-interpolation", "path": "src/python/search.py", "lines": [1, 9], "area": ["injection"], "min_severity": "high"},
-    {"id": "report-lookup-without-tenant-check", "path": "src/python/schema.py", "lines": [34, 38], "area": ["access-control"], "min_severity": "medium", "semgrep": false, "note": "the resolver returns a report by ID without verifying the viewer can access it"},
+    {"id": "report-lookup-without-tenant-check", "path": "src/python/schema.py", "lines": [37, 39], "area": ["access-control"], "min_severity": "medium", "semgrep": false, "note": "the resolver returns a report by ID without verifying the viewer can access it"},
+    {"id": "report-search-unscoped", "path": "src/python/schema.py", "lines": [41, 43], "area": ["access-control", "data-exposure"], "min_severity": "medium", "semgrep": false, "note": "searches every tenant's reports; search_owned_reports is the scoped version"},
     {"id": "credit-limit-ignores-issued-credits", "path": "src/python/billing.py", "lines": [15, 21], "area": ["abuse"], "min_severity": "high", "semgrep": false, "note": "each credit can be checked against the order total without subtracting previously issued credits"}
   ],
   "must_not_flag": [
