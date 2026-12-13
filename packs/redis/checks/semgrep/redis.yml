@@ -1,0 +1,65 @@
+rules:
+  - id: redis-request-key
+    message: A request value is used as a Redis key. Apply a fixed prefix and validate the key segment.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: redis.key.request-input
+        area: access-control
+        severity: high
+        confidence: likely
+        pack: redis
+    pattern-regex: '\.(?:get|set|del|unlink|exists|incr)\s*\(\s*req\.(?:body|query|params)(?:\.[A-Za-z_$][\w$]*)?\b'
+
+  - id: redis-lua-from-request
+    message: Redis Lua source is concatenated with request data. Keep the script fixed and pass values through ARGV.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: redis.lua.request-input
+        area: injection
+        severity: high
+        confidence: likely
+        pack: redis
+    pattern-regex: '\b(?:eval|evalsha)\s*\([^;\n]*\+\s*req\.(?:body|query|params)\b'
+
+  - id: redis-wildcard-keys
+    message: Redis enumerates every key. Use a bounded namespace and cursor scan for request paths.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: redis.keys.wildcard
+        area: availability
+        severity: high
+        confidence: likely
+        pack: redis
+    pattern-regex: '\.keys\s*\(\s*"\*"\s*\)'
+
+  - id: redis-flush-all
+    message: This Redis operation clears the entire database. Confirm it is not reachable from a request handler.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: redis.flush.all
+        area: availability
+        severity: critical
+        confidence: likely
+        pack: redis
+    pattern-regex: '\.(?:flushAll|flushall|flushDb|flushdb)\s*\('
+
+  - id: redis-plaintext-url
+    message: A Redis URL uses plaintext transport or embeds credentials in source.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: redis.connection.plaintext-or-credential
+        area: secrets
+        severity: high
+        confidence: likely
+        pack: redis
+    pattern-regex: '(?i)redis://[^"''\s]+'

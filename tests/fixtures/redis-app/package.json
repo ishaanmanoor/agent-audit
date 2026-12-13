@@ -1,0 +1,8 @@
+{
+  "name": "cedar-support",
+  "private": true,
+  "dependencies": {
+    "redis": "^4.0.0",
+    "ioredis": "^5.0.0"
+  }
+}
