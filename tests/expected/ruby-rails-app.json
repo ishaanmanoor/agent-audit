@@ -10,7 +10,9 @@
     {"id": "document-path-traversal", "path": "app/controllers/documents_controller.rb", "lines": [ 2, 3 ], "area": [ "data-exposure" ], "min_severity": "high"},
     {"id": "production-debug-errors", "path": "config/environments/production.rb", "lines": [ 2, 2 ], "area": [ "config" ], "min_severity": "medium"},
     {"id": "production-ssl-disabled", "path": "config/environments/production.rb", "lines": [ 3, 3 ], "area": [ "config" ], "min_severity": "medium"},
-    {"id": "hardcoded-payment-api-key", "path": "config/environments/production.rb", "lines": [ 4, 4 ], "area": [ "secrets" ], "min_severity": "high"}
+    {"id": "hardcoded-payment-api-key", "path": "config/environments/production.rb", "lines": [ 4, 4 ], "area": [ "secrets" ], "min_severity": "high"},
+    {"id": "expense-self-approval", "path": "app/controllers/expense_reviews_controller.rb", "lines": [ 2, 8 ], "area": [ "access-control", "abuse" ], "min_severity": "medium", "max_severity": "high", "semgrep": false, "note": "a finance manager can approve an expense that they requested"},
+    {"id": "refund-limit-ignores-history", "path": "app/controllers/refunds_controller.rb", "lines": [ 2, 9 ], "area": [ "abuse" ], "min_severity": "high", "semgrep": false, "note": "separate payouts can each pass the full-order amount check"}
   ],
   "must_not_flag": [
     {"id": "account-scoped-invoice", "path": "app/controllers/invoices_controller.rb", "lines": [ 7, 9 ]},
@@ -21,6 +23,8 @@
     {"id": "account-authorized-document", "path": "app/controllers/documents_controller.rb", "lines": [ 6, 9 ]},
     {"id": "runtime-api-key", "path": "config/environments/production.rb", "lines": [ 5, 5 ]},
     {"id": "development-debug-errors", "path": "config/environments/development.rb", "lines": [ 2, 2 ]},
-    {"id": "development-ssl-disabled", "path": "config/environments/development.rb", "lines": [ 3, 3 ]}
+    {"id": "development-ssl-disabled", "path": "config/environments/development.rb", "lines": [ 3, 3 ]},
+    {"id": "independent-expense-review", "path": "app/controllers/expense_reviews_controller.rb", "lines": [ 11, 19 ]},
+    {"id": "refundable-remainder-check", "path": "app/controllers/refunds_controller.rb", "lines": [ 12, 28 ]}
   ]
 }

@@ -11,4 +11,8 @@ Rails.application.routes.draw do
   post "/imports/restore", to: "imports#restore"
   get "/documents/:name", to: "documents#show"
   get "/downloads/:name", to: "documents#download"
+  post "/expenses/:id/approve", to: "expense_reviews#approve"
+  post "/expenses/:id/decide", to: "expense_reviews#decide"
+  post "/orders/:id/refunds", to: "refunds#create"
+  post "/orders/:id/refund-review", to: "refunds#review"
 end

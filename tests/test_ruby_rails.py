@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sysconfig
@@ -27,8 +28,21 @@ if not SEMGREP:
 
 
 class RailsSemgrepTest(unittest.TestCase):
+    def test_fixture_text_is_unannotated(self):
+        labels = re.compile(r"\b(?:safe|vulnerable|planted|decoy)\b", re.IGNORECASE)
+        for root, dirs, files in os.walk(FIXTURE):
+            for name in dirs + files:
+                self.assertIsNone(labels.search(name), name)
+            for name in files:
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as fh:
+                    content = fh.read()
+                self.assertIsNone(labels.search(content), path)
+                if name.endswith(".rb"):
+                    self.assertFalse(any(line.lstrip().startswith("#") for line in content.splitlines()), path)
+
     @unittest.skipUnless(SEMGREP, "Semgrep is needed to scan pack rules")
-    def test_rules_find_planted_bugs_and_skip_safe_twins(self):
+    def test_scanner_matches_keyed_regions(self):
         import eval_fixture
 
         with tempfile.TemporaryDirectory() as temp:
@@ -65,10 +79,14 @@ class RailsSemgrepTest(unittest.TestCase):
 
         with open(EXPECTED, encoding="utf-8") as fh:
             expected = json.load(fh)
-        result = eval_fixture.evaluate(findings, expected)
+        scanner_expected = dict(expected)
+        scanner_expected["must_find"] = [item for item in expected["must_find"] if item.get("semgrep", True)]
+        result = eval_fixture.evaluate(findings, scanner_expected)
         self.assertEqual(result["missed"], [], result)
         self.assertEqual(result["decoys_flagged"], [], result)
-        self.assertEqual(len(findings), len(expected["must_find"]), findings)
+        self.assertEqual(len(findings), len(scanner_expected["must_find"]), findings)
+        manual = [item for item in expected["must_find"] if not item.get("semgrep", True)]
+        self.assertGreaterEqual(len(manual), 2)
 
 
 if __name__ == "__main__":
