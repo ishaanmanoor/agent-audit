@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import miniyaml  # noqa: E402
+from lib import coverage, miniyaml  # noqa: E402
 from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
                         iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
 
@@ -71,11 +71,6 @@ DEPLOY_FILES = {
     "serverless.yml": "Serverless Framework", "Procfile": "Heroku-style Procfile",
     "supabase/config.toml": "Supabase", ".github/workflows": "GitHub Actions",
 }
-
-ROUTE_HINTS = re.compile(
-    r"(app|router)\.(get|post|put|patch|delete|all|use)\s*\(|export\s+(async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\b|"
-    r"['\"]use server['\"]|@(app|router|bp)\.(route|get|post|put|delete)\(|\.(tool|registerTool)\s*\(|@mcp\.tool"
-)
 
 
 def read_manifests(project, files):
@@ -155,7 +150,8 @@ def git_info(project):
 
 
 RUN_STATE = ["candidates", "raw", "verdicts.json", "findings.json", "security-report.md", "tools.json",
-             "recon.json", "notes.md", "requests.log", "issues-plan.json", "issues-result.json", "live"]
+             "recon.json", "notes.md", "coverage.json", "entry-points.json", "requests.log", "issues-plan.json",
+             "issues-result.json", "live"]
 
 
 def fresh_run(project):
@@ -204,12 +200,14 @@ def run(project, cfg):
 
     source_texts = []
     entry_points = []
+    entries = []
     for rpath, apath in iter_files(project, excludes, source_only=True, max_bytes=300_000):
         text = read_text(apath)
         source_texts.append((rpath, text))
-        hits = len(ROUTE_HINTS.findall(text))
-        if hits:
-            entry_points.append({"path": rpath, "handlers": hits})
+        found_here = coverage.discover(rpath, text)
+        if found_here:
+            entries.extend(found_here)
+            entry_points.append({"path": rpath, "handlers": len(found_here)})
     entry_points.sort(key=lambda e: -e["handlers"])
     # standard-library and driver imports that never show up in a manifest
     for rpath, text in source_texts:
@@ -253,6 +251,8 @@ def run(project, cfg):
             "env_gitignored": env_ignored,
         },
         "entry_points": entry_points[:60],
+        "entries": entries[:coverage.MAX_ENTRIES],
+        "entries_total": len(entries),
         "git": git_info(project),
         "packs": chosen,
         "packs_skipped": skipped,
@@ -270,7 +270,7 @@ def summary(r):
             lines.append("%s: %s" % (key.capitalize(), ", ".join(r[key])))
     if r["secrets"]["env_files"]:
         lines.append("Env files: %s (.env gitignored: %s)" % (", ".join(r["secrets"]["env_files"]), r["secrets"]["env_gitignored"]))
-    lines.append("Entry points: %d files with handlers" % len(r["entry_points"]))
+    lines.append("Entry points: %d found in %d files (pattern based; check for more)" % (r["entries_total"], len(r["entry_points"])))
     lines.append("Packs loaded:")
     for p in r["packs"]:
         lines.append("  - %s: %s" % (p["name"], p["reason"]))
