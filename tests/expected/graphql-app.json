@@ -1,0 +1,25 @@
+{
+  "fixture": "graphql-app",
+  "packs": ["core", "graphql"],
+  "must_find": [
+    {"id": "workspace-lookup-unscoped", "path": "src/node/resolvers/records.js", "lines": [1, 3], "area": ["access-control"], "min_severity": "medium"},
+    {"id": "project-search-sql-interpolation", "path": "src/node/resolvers/search.js", "lines": [1, 5], "area": ["injection"], "min_severity": "high"},
+    {"id": "snapshot-command-interpolation", "path": "src/node/resolvers/search.js", "lines": [7, 13], "area": ["injection"], "min_severity": "high"},
+    {"id": "http-batching-unbounded", "path": "src/node/server.js", "lines": [9, 13], "area": ["abuse"], "min_severity": "medium"},
+    {"id": "query-depth-limit-unbounded", "path": "src/node/server.js", "lines": [13, 13], "area": ["abuse"], "min_severity": "medium"},
+    {"id": "query-alias-limit-unbounded", "path": "src/node/server.js", "lines": [13, 13], "area": ["abuse"], "min_severity": "medium"},
+    {"id": "report-search-sql-interpolation", "path": "src/python/search.py", "lines": [1, 9], "area": ["injection"], "min_severity": "high"},
+    {"id": "report-lookup-without-tenant-check", "path": "src/python/schema.py", "lines": [37, 39], "area": ["access-control"], "min_severity": "medium", "semgrep": false, "note": "the resolver returns a report by ID without verifying the viewer can access it"},
+    {"id": "report-search-unscoped", "path": "src/python/schema.py", "lines": [41, 43], "area": ["access-control", "data-exposure"], "min_severity": "medium", "semgrep": false, "note": "searches every tenant's reports; search_owned_reports is the scoped version"},
+    {"id": "credit-limit-ignores-issued-credits", "path": "src/python/billing.py", "lines": [15, 21], "area": ["abuse"], "min_severity": "high", "semgrep": false, "note": "each credit can be checked against the order total without subtracting previously issued credits"}
+  ],
+  "must_not_flag": [
+    {"id": "tenant-scoped-project-lookup", "path": "src/node/resolvers/projects.js", "lines": [1, 6]},
+    {"id": "bound-project-count", "path": "src/node/resolvers/catalog.js", "lines": [1, 4]},
+    {"id": "fixed-argument-snapshot", "path": "src/node/resolvers/export.js", "lines": [1, 10]},
+    {"id": "bounded-preview-queries", "path": "src/node/preview.js", "lines": [1, 13]},
+    {"id": "tenant-scoped-workspace", "path": "src/python/workspace_query.py", "lines": [1, 6]},
+    {"id": "bound-report-search", "path": "src/python/owner_reports.py", "lines": [1, 12]},
+    {"id": "credit-remaining-policy", "path": "src/python/credit_policy.py", "lines": [1, 12]}
+  ]
+}
