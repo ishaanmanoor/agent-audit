@@ -130,6 +130,9 @@ This is the part scanners can't do. Work through it in this order.
    control and IDOR, missing auth on routes and tools, injection, unsafe deserialization,
    SSRF, client-side secrets, weak session handling, broad CORS, missing rate limits on
    auth and paid endpoints, and insecure defaults.
+   For each insecure-default candidate, look for where production sets the value (Dockerfiles,
+   compose, Kubernetes, Terraform, `.env.example`, platform config) before rating it; report it
+   as likely only when nothing sets it, and drop it when the app refuses to start without it.
 3. **Pack checks.** Go through every check in each loaded pack. Run any pack commands the
    PACK.md lists that `scan.py` did not already run.
 4. **Scanner findings.** For each critical, high or medium scanner finding in

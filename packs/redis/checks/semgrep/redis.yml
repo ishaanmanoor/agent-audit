@@ -4,6 +4,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-639"]
       agent_audit:
         rule_id: redis.key.request-input
         area: access-control
@@ -17,6 +18,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-94"]
       agent_audit:
         rule_id: redis.lua.request-input
         area: injection
@@ -30,6 +32,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-400"]
       agent_audit:
         rule_id: redis.keys.wildcard
         area: availability
@@ -43,6 +46,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-749"]
       agent_audit:
         rule_id: redis.flush.all
         area: availability
@@ -56,6 +60,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-319", "CWE-798"]
       agent_audit:
         rule_id: redis.connection.plaintext-or-credential
         area: secrets

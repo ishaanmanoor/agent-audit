@@ -17,7 +17,7 @@ Owners and invariants: [map.md](map.md) (load on demand).
 | pack script or rules | `$T "test_<pack>.py"` (python_web, mcp, supabase, github_actions, ruby_rails, oauth_oidc, browser); new rule packs reuse `tests/pack_fixture.py` |
 | recon, scan, deps | `$T "test_python_deps.py"` |
 | triage, suppress | `$T "test_triage.py"`; `$T "test_suppress.py"` |
-| report | `$T "test_ci_template.py"`; `$T "test_suppress.py"` |
+| report | `$T "test_ci_template.py"`; `$T "test_suppress.py"`; `$T "test_standards.py"` |
 | entry points, coverage | `$T "test_coverage.py"` |
 | lib, schema | `$T "test_lib.py"` |
 | sarif / issues / live | `$T "test_sarif.py"` / `"test_file_issues.py"` / `"test_live.py"` |

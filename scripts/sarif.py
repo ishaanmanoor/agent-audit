@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import SEVERITIES, TOOLKIT_ROOT, configure_stdout, out_dir, read_json, write_text  # noqa: E402
 from lib.findings import redact  # noqa: E402
+from lib import standards  # noqa: E402
 
 SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}
@@ -66,7 +67,8 @@ def build(doc, max_severity="critical"):
         rid = f["rule_id"]
         if rid not in index:
             index[rid] = len(rules)
-            tags = ["security", f["area"]] + ["external/cwe/" + c.lower() for c in f.get("cwe", [])]
+            tags = (["security", f["area"]] + ["external/cwe/" + c.lower() for c in f.get("cwe", [])]
+                    + standards.tags(f.get("cwe")))
             rules.append({
                 "id": rid,
                 "name": rid,

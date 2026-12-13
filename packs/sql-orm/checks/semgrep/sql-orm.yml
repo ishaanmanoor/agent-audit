@@ -4,6 +4,7 @@ rules:
     languages: [python]
     severity: ERROR
     metadata:
+      cwe: ["CWE-89"]
       agent_audit:
         rule_id: sql-orm.python.formatted-text
         area: injection
@@ -17,6 +18,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-915"]
       agent_audit:
         rule_id: sql-orm.mass-assignment
         area: access-control
@@ -30,6 +32,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-862"]
       agent_audit:
         rule_id: sql-orm.migration.permissive-policy
         area: access-control
@@ -43,6 +46,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-269"]
       agent_audit:
         rule_id: sql-orm.migration.grant-all
         area: access-control
@@ -56,6 +60,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-798"]
       agent_audit:
         rule_id: sql-orm.connection.hardcoded-credentials
         area: secrets
@@ -69,6 +74,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-319"]
       agent_audit:
         rule_id: sql-orm.connection.tls-disabled
         area: config
