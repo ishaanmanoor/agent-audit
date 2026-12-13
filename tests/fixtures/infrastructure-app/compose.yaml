@@ -1,0 +1,23 @@
+services:
+  api:
+    image: registry.example.test/northstar/api:4.8.1
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+    secrets:
+      - database_password
+    ports:
+      - "8080:8080"
+    networks:
+      - service
+
+secrets:
+  database_password:
+    external: true
+
+networks:
+  service:
+    driver: bridge

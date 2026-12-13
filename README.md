@@ -175,6 +175,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [laravel](packs/laravel/PACK.md) | `laravel/framework` or `artisan` | route policies, model mass assignment, raw SQL, file downloads, SSRF, debug mode, application keys |
 | [oauth-oidc](packs/oauth-oidc/PACK.md) | an OAuth/OIDC client library (openid-client, passport strategies, next-auth, authlib, allauth, omniauth, ...) | redirect URIs, state/nonce/PKCE, token signature, issuer and audience checks, email-based account linking, scopes |
 | [browser](packs/browser/PACK.md) | a frontend framework (React, Vue, Svelte, Angular, ...) or `index.html` | DOM XSS sinks and sanitization, `postMessage` origin checks, tokens in web storage, `javascript:` URLs |
+| [infrastructure](packs/infrastructure/PACK.md) | Dockerfile, Compose, Kubernetes manifests, Terraform `.tf` files | container privileges, host access, public exposure, IAM scope, plaintext secrets, retention |
 | [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
 
@@ -188,7 +189,7 @@ AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV wit
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|supabase-app|mcp-server-app|github-actions-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|mcp-server-app|github-actions-app`.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.

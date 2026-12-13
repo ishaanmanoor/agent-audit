@@ -1,0 +1,87 @@
+rules:
+  - id: infrastructure-dockerfile-root
+    message: Docker image explicitly runs as root. Use a dedicated non-root identity where possible.
+    languages: [dockerfile]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-250"]
+      agent_audit: {rule_id: infrastructure.container.privilege, area: config, severity: high, confidence: likely, pack: infrastructure}
+    pattern-either:
+      - pattern: USER root
+      - pattern: USER 0
+
+  - id: infrastructure-kubernetes-root
+    message: Kubernetes container is configured to run as UID 0.
+    languages: [yaml]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-250"]
+      agent_audit: {rule_id: infrastructure.container.privilege, area: config, severity: high, confidence: likely, pack: infrastructure}
+    pattern: 'runAsUser: 0'
+
+  - id: infrastructure-privileged-container
+    message: Container is configured for privileged execution.
+    languages: [yaml]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-250"]
+      agent_audit: {rule_id: infrastructure.container.privilege, area: config, severity: high, confidence: likely, pack: infrastructure}
+    pattern: 'privileged: true'
+
+  - id: infrastructure-host-network
+    message: Container shares the host network namespace.
+    languages: [yaml]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-668"]
+      agent_audit: {rule_id: infrastructure.container.privilege, area: config, severity: high, confidence: suspected, pack: infrastructure}
+    pattern-either:
+      - pattern: 'network_mode: host'
+      - pattern: 'hostNetwork: true'
+
+  - id: infrastructure-host-socket-mount
+    message: Workload mounts the container runtime socket from the host.
+    languages: [yaml]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-668"]
+      agent_audit: {rule_id: infrastructure.container.privilege, area: config, severity: critical, confidence: likely, pack: infrastructure}
+    pattern-either:
+      - pattern: 'source: /var/run/docker.sock'
+      - pattern: 'path: /var/run/docker.sock'
+
+  - id: infrastructure-compose-plaintext-password
+    message: Compose configuration stores a database password as a literal.
+    languages: [yaml]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-798"]
+      agent_audit: {rule_id: infrastructure.secrets.plaintext, area: secrets, severity: high, confidence: likely, pack: infrastructure}
+    pattern: 'DATABASE_PASSWORD: "$VALUE"'
+
+  - id: infrastructure-terraform-wildcard-action
+    message: IAM policy grants every action. Restrict the action set to the workload's requirements.
+    languages: [hcl]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-250"]
+      agent_audit: {rule_id: infrastructure.iam.wildcard-action, area: access-control, severity: high, confidence: likely, pack: infrastructure}
+    pattern: 'actions = ["*"]'
+
+  - id: infrastructure-terraform-public-bucket
+    message: Terraform disables public-access protection for a storage bucket.
+    languages: [hcl]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-732"]
+      agent_audit: {rule_id: infrastructure.storage.public-access, area: data-exposure, severity: high, confidence: likely, pack: infrastructure}
+    pattern: 'block_public_acls = false'
+
+  - id: infrastructure-terraform-plaintext-secret
+    message: Terraform configuration contains a literal value for a managed secret.
+    languages: [hcl]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-798"]
+      agent_audit: {rule_id: infrastructure.secrets.plaintext, area: secrets, severity: high, confidence: likely, pack: infrastructure}
+    pattern: 'secret_string = "$VALUE"'
