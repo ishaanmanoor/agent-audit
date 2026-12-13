@@ -1,0 +1,130 @@
+rules:
+  - id: rails-unscoped-find
+    message: Record lookup uses a request-controlled ID without an account or user scope. Trace inherited callbacks and authorization policies, then scope the lookup to the caller.
+    languages: [ruby]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-639"]
+      agent_audit: {rule_id: ruby-rails.access.unscoped-find, area: access-control, severity: high, confidence: suspected, pack: ruby-rails}
+    patterns:
+      - pattern: $MODEL.find(params[:id])
+      - pattern-not: Current.account.$ASSOC.find(params[:id])
+      - pattern-not: current_user.$ASSOC.find(params[:id])
+    paths:
+      include: [app/controllers/**/*.rb]
+
+  - id: rails-mass-assignment
+    message: Request parameters are assigned directly to an Active Record object. Use a narrow strong-parameters allowlist.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-915"]
+      agent_audit: {rule_id: ruby-rails.access.mass-assignment, area: access-control, severity: high, confidence: likely, pack: ruby-rails}
+    pattern-either:
+      - pattern: $RECORD.create(params.require($KEY).permit!)
+      - pattern: $RECORD.new(params.require($KEY).permit!)
+      - pattern: $RECORD.update(params.require($KEY).permit!)
+      - pattern: $RECORD.update(params[$KEY].permit!)
+      - pattern: $RECORD.create(params.require($KEY).to_unsafe_h)
+      - pattern: $RECORD.new(params.require($KEY).to_unsafe_h)
+      - pattern: $RECORD.update(params.require($KEY).to_unsafe_h)
+      - pattern: $RECORD.update(params[$KEY].to_unsafe_h)
+      - pattern: $RECORD.assign_attributes(params.require($KEY).permit!)
+    paths:
+      include: [app/**/*.rb]
+
+  - id: rails-sql-interpolation
+    message: Request data is interpolated into a SQL string. Use bind parameters or an allowlisted query value.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: ruby-rails.injection.sql-interpolation, area: injection, severity: high, confidence: likely, pack: ruby-rails}
+    pattern-either:
+      - pattern: $MODEL.where("...#{params[$KEY]}...")
+      - pattern: $MODEL.order("...#{params[$KEY]}...")
+      - pattern: $MODEL.find_by_sql("...#{params[$KEY]}...")
+      - pattern: ActiveRecord::Base.connection.execute("...#{params[$KEY]}...")
+    paths:
+      include: [app/**/*.rb]
+
+  - id: rails-raw-html
+    message: Request data is marked as trusted HTML. Render escaped text or sanitize the allowed HTML.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-79"]
+      agent_audit: {rule_id: ruby-rails.injection.raw-html, area: injection, severity: high, confidence: likely, pack: ruby-rails}
+    pattern-either:
+      - pattern: '"...#{params[$KEY]}...".html_safe'
+      - pattern: raw(params[$KEY])
+      - pattern: raw("...#{params[$KEY]}...")
+      - pattern: 'render(inline: params[$KEY])'
+    paths:
+      include: [app/**/*.rb]
+
+  - id: rails-unsafe-deserialization
+    message: Deserialization can instantiate unsafe objects from untrusted data. Use a data-only format and validate its schema.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-502"]
+      agent_audit: {rule_id: ruby-rails.serialization.unsafe-load, area: injection, severity: high, confidence: likely, pack: ruby-rails}
+    pattern-either:
+      - pattern: Marshal.load(...)
+      - pattern: Marshal.restore(...)
+      - pattern: YAML.unsafe_load(...)
+    paths:
+      include: [app/**/*.rb]
+
+  - id: rails-request-file-path
+    message: A request value selects a filesystem path. Resolve an authorized stored object instead of accepting a client path.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-22"]
+      agent_audit: {rule_id: ruby-rails.files.path-traversal, area: data-exposure, severity: high, confidence: suspected, pack: ruby-rails}
+    pattern-either:
+      - pattern: File.read(params[$KEY])
+      - pattern: File.open(params[$KEY], ...)
+      - pattern: send_file(params[$KEY])
+      - pattern: send_file(Rails.root.join(..., params[$KEY]))
+    paths:
+      include: [app/**/*.rb]
+
+  - id: rails-hardcoded-production-secret
+    message: A secret-like setting has a hardcoded string value in production configuration. Load it from Rails credentials or a secret store.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-798"]
+      agent_audit: {rule_id: ruby-rails.secrets.hardcoded-production-secret, area: secrets, severity: high, confidence: likely, pack: ruby-rails}
+    pattern: config.x.$KEY = "..."
+    metavariable-regex:
+      metavariable: $KEY
+      regex: '(?i).*(secret|token|api[_]?key|password|private[_]?key).*'
+    paths:
+      include:
+        - config/environments/production.rb
+
+  - id: rails-production-debug-errors
+    message: Production is configured to serve local exception details. Disable local request details in production.
+    languages: [ruby]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-489"]
+      agent_audit: {rule_id: ruby-rails.config.production-debug-errors, area: config, severity: medium, confidence: likely, pack: ruby-rails}
+    pattern: config.consider_all_requests_local = true
+    paths:
+      include: [config/environments/production.rb]
+
+  - id: rails-production-no-ssl
+    message: Rails SSL enforcement is disabled in production. Confirm HTTPS is enforced by a trusted upstream or enable force_ssl.
+    languages: [ruby]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-319"]
+      agent_audit: {rule_id: ruby-rails.config.production-no-ssl, area: config, severity: medium, confidence: suspected, pack: ruby-rails}
+    pattern: config.force_ssl = false
+    paths:
+      include: [config/environments/production.rb]
