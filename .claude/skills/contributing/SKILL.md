@@ -1,0 +1,38 @@
+---
+name: contributing
+description: Use when changing, testing or reviewing THIS repo (the agent-audit toolkit). Not for auditing other projects (that is adapters/).
+---
+
+# Work on agent-audit, lean
+
+Open the owning file first. Grep, then read line ranges. Never read AUDIT.md or scan.py whole.
+Owners and invariants: [map.md](map.md) (load on demand).
+
+## Smallest proof
+
+`T="python -m unittest discover -s tests -p"`
+
+| Change | Run |
+|---|---|
+| pack script | `$T "test_<pack>.py"` (python_web, mcp, supabase, github_actions) |
+| recon, scan, deps | `$T "test_python_deps.py"` |
+| triage, suppress | `$T "test_triage.py"`; `$T "test_suppress.py"` |
+| report | `$T "test_ci_template.py"`; `$T "test_suppress.py"` |
+| lib, schema | `$T "test_lib.py"` |
+| sarif / issues / live | `$T "test_sarif.py"` / `"test_file_issues.py"` / `"test_live.py"` |
+| adapters / scorer | `$T "test_adapters.py"` / `"test_eval.py"` |
+
+Full suite `$T "test_*.py"` once, before push.
+
+## Quiet
+
+- Tests without `-v`; read only FAIL/ERROR blocks.
+- CI: `gh run view <id> --log-failed | grep -iE "error|fail|assert" | head -40`.
+- Scanner: print `rule path line` per result, not raw JSON.
+
+## Done
+
+- Stdlib only, Python 3.9+, macOS/Linux/Windows (`encoding="utf-8"`, no shell=True).
+- New check: planted bug + safe decoy twin + answer key in `tests/expected/`, never in the fixture.
+- Fake secrets only. README pack table, PACK.md, map.md updated if they moved.
+- Recheck the issue's acceptance criteria; say which are unmet.
