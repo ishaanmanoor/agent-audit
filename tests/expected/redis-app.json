@@ -1,0 +1,24 @@
+{
+  "fixture": "redis-app",
+  "packs": ["core", "redis"],
+  "must_find": [
+    {"id": "request-controlled-cache-key", "path": "src/cache/productLookup.ts", "lines": [4, 4], "area": ["access-control"], "min_severity": "high"},
+    {"id": "lua-built-from-request", "path": "src/cache/leaderboard.ts", "lines": [4, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "wildcard-key-enumeration", "path": "src/routes/reportSummary.ts", "lines": [4, 4], "area": ["availability"], "min_severity": "high"},
+    {"id": "cache-flush-in-handler", "path": "src/routes/cacheMaintenance.ts", "lines": [4, 4], "area": ["availability"], "min_severity": "critical"},
+    {"id": "redis-plaintext-credential-url", "path": "src/cache/connectionUrl.ts", "lines": [1, 1], "area": ["secrets"], "min_severity": "high"},
+    {"id": "pickle-from-cache", "path": "app/report_cache.py", "lines": [6, 6], "area": ["injection"], "min_severity": "high"},
+    {"id": "invoice-cache-key-without-tenant", "path": "src/cache/invoiceList.ts", "lines": [4, 5], "area": ["access-control"], "min_severity": "high", "semgrep": false},
+    {"id": "session-without-expiry", "path": "src/auth/storeSession.ts", "lines": [4, 4], "area": ["session"], "min_severity": "high", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "tenant-and-prefix-cache-key", "path": "src/cache/productLookupByStore.ts", "lines": [3, 7]},
+    {"id": "fixed-lua-with-arguments", "path": "src/cache/scoreUpdate.ts", "lines": [3, 6]},
+    {"id": "bounded-report-scan", "path": "src/routes/reportCounts.ts", "lines": [3, 8]},
+    {"id": "single-invoice-invalidation", "path": "src/routes/rebuildInvoice.ts", "lines": [3, 5]},
+    {"id": "runtime-redis-credentials-and-tls", "path": "src/cache/redisClient.ts", "lines": [1, 6]},
+    {"id": "json-cache-value", "path": "app/report_cache_json.py", "lines": [1, 6]},
+    {"id": "tenant-scoped-invoice-cache", "path": "src/cache/invoicesForTenant.ts", "lines": [3, 5]},
+    {"id": "session-with-expiry", "path": "src/auth/storeLoginSession.ts", "lines": [3, 4]}
+  ]
+}
