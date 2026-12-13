@@ -1,0 +1,26 @@
+{
+  "fixture": "laravel-app",
+  "packs": ["core", "laravel"],
+  "must_find": [
+    {"id": "route-middleware-removal", "path": "routes/web.php", "lines": [12, 13], "area": ["access-control"], "min_severity": "high"},
+    {"id": "unrestricted-team-member-write", "path": "app/Models/TeamMember.php", "lines": [7, 10], "area": ["access-control"], "min_severity": "high"},
+    {"id": "directory-query-interpolation", "path": "app/Http/Controllers/DirectoryController.php", "lines": [10, 13], "area": ["injection"], "min_severity": "high"},
+    {"id": "document-path-from-request", "path": "app/Http/Controllers/DocumentController.php", "lines": [10, 13], "area": ["data-exposure"], "min_severity": "high"},
+    {"id": "partner-request-destination", "path": "app/Http/Controllers/PartnerPreviewController.php", "lines": [10, 13], "area": ["abuse"], "min_severity": "high"},
+    {"id": "debug-enabled-by-default", "path": "config/app.php", "lines": [6, 6], "area": ["config"], "min_severity": "medium"},
+    {"id": "committed-app-key-fallback", "path": "config/app.php", "lines": [8, 8], "area": ["secrets"], "min_severity": "high"},
+    {"id": "account-billing-policy", "path": "routes/web.php", "lines": [7, 9], "area": ["access-control"], "min_severity": "high", "semgrep": false, "note": "authentication is inherited, but this bound account is not authorized against the current user"},
+    {"id": "refund-limit-ignores-prior-payments", "path": "app/Http/Controllers/RefundController.php", "lines": [12, 19], "area": ["abuse"], "min_severity": "high", "semgrep": false, "note": "each refund is compared with the original order total instead of the remaining refundable amount"}
+  ],
+  "must_not_flag": [
+    {"id": "inherited-account-policy", "path": "routes/portal.php", "lines": [6, 7]},
+    {"id": "fillable-profile", "path": "app/Models/Profile.php", "lines": [7, 10]},
+    {"id": "bound-directory-query", "path": "app/Http/Controllers/MemberSearchController.php", "lines": [10, 13]},
+    {"id": "account-document-download", "path": "app/Http/Controllers/InvoiceDocumentController.php", "lines": [10, 15]},
+    {"id": "fixed-partner-status-origin", "path": "app/Http/Controllers/PartnerStatusController.php", "lines": [10, 13]},
+    {"id": "local-debug-setting", "path": ".env.example", "lines": [1, 3]},
+    {"id": "empty-example-key", "path": ".env.example", "lines": [4, 4]},
+    {"id": "account-policy-method", "path": "app/Policies/AccountPolicy.php", "lines": [10, 13]},
+    {"id": "refund-remainder-transaction", "path": "app/Http/Controllers/OrderCreditController.php", "lines": [11, 25]}
+  ]
+}

@@ -1,11 +1,11 @@
 import json
 import os
-import re
 import shutil
 import subprocess
 import sysconfig
 import tempfile
 import unittest
+import fixture_checks
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "ruby-rails-app")
@@ -29,17 +29,7 @@ if not SEMGREP:
 
 class RailsSemgrepTest(unittest.TestCase):
     def test_fixture_text_is_unannotated(self):
-        labels = re.compile(r"\b(?:safe|vulnerable|planted|decoy)\b", re.IGNORECASE)
-        for root, dirs, files in os.walk(FIXTURE):
-            for name in dirs + files:
-                self.assertIsNone(labels.search(name), name)
-            for name in files:
-                path = os.path.join(root, name)
-                with open(path, encoding="utf-8") as fh:
-                    content = fh.read()
-                self.assertIsNone(labels.search(content), path)
-                if name.endswith(".rb"):
-                    self.assertFalse(any(line.lstrip().startswith("#") for line in content.splitlines()), path)
+        fixture_checks.assert_fixture_unannotated(self, FIXTURE)
 
     @unittest.skipUnless(SEMGREP, "Semgrep is needed to scan pack rules")
     def test_scanner_matches_keyed_regions(self):
