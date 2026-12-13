@@ -76,8 +76,8 @@ AGENT_ACTIONS = ("anthropics/claude-code-action", "anthropics/claude-code-base-a
 AGENT_RUN = re.compile(r"(^|[\s;&|(/@])(claude|codex|gemini|aider|opencode)(\s|$)|gemini-cli|claude-code|"
                        r"api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com", re.M)
 # triggers where people outside the project write the text the agent reads
-AGENT_UNTRUSTED = {"issues", "issue_comment", "pull_request_target", "discussion", "discussion_comment",
-                   "pull_request_review_comment", "pull_request_review"}
+# (workflow_run included: it runs with secrets after a fork's workflow and reads that run's branch and title)
+AGENT_UNTRUSTED = PRIVILEGED | {"pull_request_review_comment", "pull_request_review"}
 # maintainers decide: membership of the commenter or author, or a label only maintainers can set
 GATE = re.compile(r"author_association|\.label\.name|labels\.\*\.name|github\.actor\s*==|github\.triggering_actor\s*==")
 LLM_SECRETS = re.compile(r"^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY|GEMINI_API_KEY|"
@@ -97,9 +97,14 @@ def agent_inputs(step):
     return "\n".join(parts)
 
 
+def action_repo(uses):
+    """'Anthropics/Claude-Code-Action/sub@v1' -> 'anthropics/claude-code-action' (GitHub ignores case here)."""
+    return "/".join(uses.split("@")[0].strip().lower().split("/")[:2])
+
+
 def is_agent(step):
     uses = step.get("uses") if isinstance(step.get("uses"), str) else ""
-    if uses.split("@")[0] in AGENT_ACTIONS:
+    if action_repo(uses) in AGENT_ACTIONS:
         return True
     return isinstance(step.get("run"), str) and bool(AGENT_RUN.search(step["run"]))
 
@@ -123,7 +128,7 @@ def agent_findings(path, name, lines, start, trig, jname, job, jperms, step):
     untrusted = sorted(trig & AGENT_UNTRUSTED)
     gate = GATE.search(str(job.get("if") or "") + " " + str(step.get("if") or ""))
     # claude-code-action only runs for actors with write access unless allowed_non_write_users opens it up
-    builtin_gate = uses.startswith("anthropics/claude-code-action") and not with_.get("allowed_non_write_users")
+    builtin_gate = action_repo(uses) == "anthropics/claude-code-action" and not with_.get("allowed_non_write_users")
     secrets = {m for m in re.findall(r"secrets\.([A-Za-z0-9_]+)", json.dumps(job)) if not LLM_SECRETS.match(m)}
     write = scoped_write(jperms)
     shell = bool(SHELL_TOOLS.search(config))

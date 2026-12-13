@@ -134,6 +134,14 @@ class WorkflowAuditTest(unittest.TestCase):
         self.assertEqual(audit(self.AGENT.replace('allowed_non_write_users: "*"', 'prompt: hi')
                                % ("{contents: write}", "name: a", '"Read"')), [])
 
+    def test_agent_action_name_case_and_workflow_run(self):
+        # GitHub resolves owner/repo case-insensitively, so a re-cased name is the same action
+        recased = self.AGENT.replace("anthropics/claude-code-action", "Anthropics/Claude-Code-Action")
+        self.assertEqual(audit(recased % ("{contents: write}", "name: a", '"Read"')),
+                         [("untrusted-trigger", "high")])
+        self.assertEqual(audit(self.AGENT.replace("on: issue_comment", "on: workflow_run")
+                               % ("{contents: read}", "name: a", '"Read"')), [("untrusted-trigger", "medium")])
+
     def test_agent_cli_and_prompt_interpolation(self):
         self.assertEqual(audit("""\
             on: pull_request_target
