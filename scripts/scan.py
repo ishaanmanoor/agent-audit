@@ -471,15 +471,14 @@ CODEQL_COMPILED = {"Go": "go", "Java": "java-kotlin", "Kotlin": "java-kotlin", "
 CODEQL_LEVEL = {"error": "high", "warning": "medium", "note": "low"}
 
 
-def codeql_languages(recon_langs, ccfg):
-    """(langs to analyse, langs skipped). Compiled languages need scanners.codeql_build[<lang>]."""
-    builds = ccfg.get("build") or {}
+def codeql_languages(recon_langs, builds):
+    """(langs to analyse, langs skipped). Compiled languages need a --codeql-build command."""
     langs, skipped = [], []
     for name in recon_langs or {}:
         lang = CODEQL_NO_BUILD.get(name) or CODEQL_COMPILED.get(name)
         if not lang or lang in langs:
             continue
-        if lang in CODEQL_NO_BUILD.values() or builds.get(lang):
+        if lang in CODEQL_NO_BUILD.values() or (builds or {}).get(lang):
             langs.append(lang)
         elif lang not in skipped:
             skipped.append(lang)
@@ -541,7 +540,10 @@ def codeql_findings(sarif, project):
     return findings
 
 
-def codeql(project, cfg, raw_dir, recon_langs):
+def codeql(project, cfg, raw_dir, recon_langs, builds=None):
+    """builds: {lang: command} from --codeql-build only. A build runs the project's own code, so the command
+    must come from the operator, never from audit.config.yml, which a pull request can change."""
+    builds = builds or {}
     ccfg = (cfg.get("scanners") or {}).get("codeql")
     ccfg = ccfg if isinstance(ccfg, dict) else {"enabled": ccfg}
     if ccfg.get("enabled") is False:
@@ -549,8 +551,11 @@ def codeql(project, cfg, raw_dir, recon_langs):
     exe = which("codeql")
     if not exe:
         return None, []
-    langs, skipped = codeql_languages(recon_langs, ccfg)
-    note = "compiled languages skipped (set scanners.codeql.build.<lang>): %s" % ", ".join(skipped) if skipped else ""
+    langs, skipped = codeql_languages(recon_langs, builds)
+    note = "compiled languages skipped (pass --codeql-build LANG=CMD): %s" % ", ".join(skipped) if skipped else ""
+    if ccfg.get("build"):
+        note = "; ".join(x for x in (note, "ignored scanners.codeql.build from audit.config.yml: build commands "
+                                     "come only from --codeql-build") if x)
     if not langs:
         return {"status": "skipped", "note": note or "no language CodeQL supports"}, []
     limit = int(ccfg.get("timeout_minutes") or 20) * 60
@@ -560,7 +565,7 @@ def codeql(project, cfg, raw_dir, recon_langs):
     for lang in langs:
         db = os.path.join(db_root, lang)
         cmd = [exe, "database", "create", db, "--language=" + lang, "--source-root=.", "--overwrite"]
-        build = (ccfg.get("build") or {}).get(lang)
+        build = builds.get(lang)
         cmd += ["--command=" + build] if build else ["--build-mode=none"]
         t0 = time.time()
         code, out, err = run_cmd(cmd, project, limit)
@@ -623,6 +628,9 @@ def main():
     ap.add_argument("project", nargs="?", default=".")
     ap.add_argument("--only", help="comma list: semgrep,gitleaks,osv-scanner,npm-audit,pip-audit,codeql,packs")
     ap.add_argument("--offline", action="store_true", help="skip Semgrep registry rulesets")
+    ap.add_argument("--codeql-build", action="append", default=[], metavar="LANG=CMD",
+                    help="let CodeQL build a compiled language with this command (runs the project's build; "
+                         "only for code you trust), e.g. go='go build ./...'")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     global PROJECT
@@ -670,7 +678,8 @@ def main():
         if want("pip-audit"):
             record("pip-audit", pip_audit(project, raw_dir))
     if want("codeql"):
-        record("codeql", codeql(project, cfg, raw_dir, recon.get("languages")))
+        builds = dict(b.split("=", 1) for b in args.codeql_build if "=" in b)
+        record("codeql", codeql(project, cfg, raw_dir, recon.get("languages"), builds))
     if want("packs"):
         tools.extend(pack_scripts(project, packs, cand_dir))
 

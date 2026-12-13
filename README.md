@@ -32,7 +32,7 @@ Optional scanners. The audit uses whichever are installed and lists the rest in 
 | gitleaks | secrets, including git history | `brew install gitleaks`, `winget install Gitleaks.Gitleaks`, or a release binary |
 | osv-scanner | vulnerable dependencies, any ecosystem | `brew install osv-scanner`, `winget install Google.OSVScanner`, or `go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest` |
 | npm audit / pip-audit | fallback dependency checks | ships with npm / `pip install pip-audit` |
-| CodeQL (optional) | cross-file data flow (injection, path traversal) for JS/TS, Python, Ruby; compiled languages with a build command | `gh extension install github/gh-codeql`, or the CodeQL bundle from https://github.com/github/codeql-action/releases |
+| CodeQL (optional) | cross-file data flow (injection, path traversal) for JS/TS, Python, Ruby; compiled languages only with `scan.py --codeql-build LANG=CMD` | `gh extension install github/gh-codeql`, or the CodeQL bundle from https://github.com/github/codeql-action/releases |
 | gh | filing GitHub issues | https://cli.github.com, then `gh auth login` |
 
 ## Run it
