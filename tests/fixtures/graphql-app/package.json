@@ -1,0 +1,10 @@
+{
+  "name": "northwind-service",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@apollo/server": "^4.11.0",
+    "graphql": "^16.10.0",
+    "graphql-depth-limit": "^1.1.0"
+  }
+}
