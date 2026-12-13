@@ -1,0 +1,203 @@
+"""Entry point inventory: static discovery (recon) and review coverage (report).
+
+recon.py calls discover() per source file. The reviewer writes coverage.json with a status per
+entry; report.py calls merge() so any entry the reviewer did not mark counts as not reviewed.
+Discovery is pattern based: dynamic registration, plugins and config-driven routes are missed.
+"""
+import re
+
+KINDS = ("route", "webhook", "server-action", "rpc", "job", "mcp-tool", "other")
+STATUSES = ("reviewed", "excluded", "not-reviewed")
+MAX_ENTRIES = 2000
+
+_JS_ROUTE = re.compile(
+    r"\b(?:app|api|server|fastify|hono|\w*[rR]outer|\w*[aA]pp)\.(get|post|put|patch|delete|all|head|options)"
+    r"\s*\(\s*['\"`]([^'\"`]*)")
+_PY_ROUTE = re.compile(r"^\s*@\w+\.(route|get|post|put|patch|delete|api_route|websocket)\(\s*['\"]([^'\"]*)")
+_PY_METHODS = re.compile(r"methods\s*=\s*[\[(]([^\])]*)")
+_DJANGO = re.compile(r"\b(?:re_)?path\(\s*r?['\"]([^'\"]*)['\"]\s*,\s*(?!include\b)([\w.]+)")
+_EXPORT_METHOD = re.compile(r"^\s*export\s+(?:async\s+)?(?:function\s+|const\s+)(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b")
+_EXPORT_DEFAULT = re.compile(r"^\s*export\s+default\b")
+_EXPORT_FN = re.compile(r"^\s*export\s+(?:async\s+function\s+|function\s+|const\s+)(\w+)")
+_USE_SERVER = re.compile(r"""^\s*['"]use server['"]""")
+_FN_NAME = re.compile(r"(?:function\s+(\w+)|(?:const|let)\s+(\w+)\s*=)")
+_TRPC = re.compile(r"^\s*(\w+)\s*:\s*\w*[pP]rocedure\b")
+_SQL_FN = re.compile(r"\bcreate\s+(?:or\s+replace\s+)?function\s+([\w.\"]+)", re.I)
+_EDGE = re.compile(r"^\s*(?:Deno\.serve|serve)\s*\(")
+_MCP_JS = re.compile(r"\.(?:tool|registerTool)\s*\(\s*['\"`]([^'\"`]+)")
+_MCP_PY = re.compile(r"^\s*@\w+\.tool\b")
+_PY_DEF = re.compile(r"^\s*(?:async\s+)?def\s+(\w+)")
+_JOBS = [
+    (re.compile(r"\bcron\.schedule\s*\(\s*['\"`]([^'\"`]+)"), "cron %s"),
+    (re.compile(r"\bnew\s+Worker\s*\(\s*['\"`]([^'\"`]+)"), "worker %s"),
+    (re.compile(r"\b\w*[qQ]ueue\.process\s*\(\s*['\"`]?([\w:-]*)"), "queue %s"),
+    (re.compile(r"\binngest\.createFunction\s*\(\s*\{\s*id\s*:\s*['\"`]([^'\"`]+)"), "inngest %s"),
+    (re.compile(r"^\s*(?:async\s+)?scheduled\s*\(()"), "scheduled handler%s"),
+    (re.compile(r"^\s*@(?:\w+\.)?(?:shared_task|task|scheduled_job|periodic_task)\b()"), "task%s"),
+]
+_JS_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+
+
+def _route_path(rpath):
+    """URL path implied by file-system routing (Next.js, SvelteKit), else None."""
+    for rx in (r"(?:^|/)app(/.*)?/route\.[jt]sx?$", r"(?:^|/)pages(/api/.*?)(?:/index)?\.[jt]sx?$",
+               r"(?:^|/)routes(/.*)?/\+server\.[jt]s$"):
+        m = re.search(rx, rpath)
+        if m:
+            return m.group(1) or "/"
+    return None
+
+
+def _comment(line):
+    s = line.lstrip()
+    return s.startswith(("//", "#", "*", "/*", "--"))
+
+
+def _kind(label):
+    return "webhook" if "webhook" in label.lower() or "/hooks/" in label.lower() else "route"
+
+
+def discover(rpath, text):
+    """Return [{kind, path, line, label}] for entry points found in one file."""
+    lines = text.splitlines()
+    out = []
+
+    def add(kind, i, label):
+        out.append({"kind": kind, "path": rpath, "line": i + 1, "label": label.strip()[:120]})
+
+    ext = rpath[rpath.rfind("."):].lower() if "." in rpath else ""
+    is_js, is_py, is_sql = ext in _JS_EXTS, ext == ".py", ext == ".sql"
+    fs_route = _route_path(rpath) if is_js else None
+    first = next((l for l in lines if l.strip() and not _comment(l)), "")
+    actions_file = is_js and bool(_USE_SERVER.match(first))
+    edge_fn = re.search(r"(?:^|/)supabase/functions/([^/]+)/index\.[jt]s$", rpath)
+    pages_api = fs_route is not None and "/pages/api" in "/" + rpath
+
+    for i, line in enumerate(lines):
+        if _comment(line):
+            continue
+        if is_js:
+            m = _JS_ROUTE.search(line)
+            if m:
+                label = "%s %s" % (m.group(1).upper(), m.group(2))
+                add(_kind(label), i, label)
+            m = _EXPORT_METHOD.match(line)
+            if m and (fs_route or not actions_file):
+                label = "%s %s" % (m.group(1), fs_route or rpath)
+                add(_kind(label), i, label)
+            if pages_api and _EXPORT_DEFAULT.match(line):
+                add(_kind(fs_route), i, "ANY %s" % fs_route)
+            if actions_file:
+                m = _EXPORT_FN.match(line)
+                if m and not _EXPORT_METHOD.match(line):
+                    add("server-action", i, m.group(1))
+            elif _USE_SERVER.match(line):
+                name = next((n for j in range(i - 1, max(i - 6, -1), -1)
+                             for n in [_FN_NAME.search(lines[j])] if n), None)
+                add("server-action", i, (name.group(1) or name.group(2)) if name else "inline action")
+            m = _TRPC.match(line)
+            if m:
+                add("rpc", i, "procedure %s" % m.group(1))
+            if edge_fn and _EDGE.match(line):
+                add(_kind(edge_fn.group(1)), i, "edge function %s" % edge_fn.group(1))
+            m = _MCP_JS.search(line)
+            if m:
+                add("mcp-tool", i, m.group(1))
+        elif is_py:
+            m = _PY_ROUTE.match(line)
+            if m:
+                verb = m.group(1)
+                if verb in ("route", "api_route"):
+                    mm = _PY_METHODS.search(line)
+                    verb = ",".join(re.findall(r"\w+", mm.group(1))).upper() if mm else "GET"
+                label = "%s %s" % (verb.upper(), m.group(2))
+                add(_kind(label), i, label)
+            if _MCP_PY.match(line):
+                name = next((d.group(1) for d in map(_PY_DEF.match, lines[i + 1:i + 6]) if d), "tool")
+                add("mcp-tool", i, name)
+            if rpath.endswith("urls.py"):
+                m = _DJANGO.search(line)
+                if m:
+                    label = "/%s -> %s" % (m.group(1).lstrip("^/"), m.group(2))
+                    add(_kind(label), i, label)
+        elif is_sql:
+            m = _SQL_FN.search(line)
+            if m:
+                add("rpc", i, "function %s" % m.group(1).replace('"', ""))
+        if is_js or is_py:
+            for rx, fmt in _JOBS:
+                m = rx.search(line)
+                if m:
+                    add("job", i, fmt % (" " + m.group(1) if m.group(1) else ""))
+                    break
+    return out
+
+
+def _norm(path):
+    p = str(path).replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
+def merge(entries, coverage):
+    """Combine discovered entries with the reviewer's coverage.json.
+
+    coverage: {"entries": [{path, line?, status, reason?, kind?, label?}]} or None.
+    A mark with a line matches the discovered entry at that path and line, or adds a new
+    entry the reviewer found. A mark without a line applies to every discovered entry in
+    that file that has no line-specific mark. Unmarked entries are not reviewed.
+    Returns {"rows": [...], "problems": [...]}.
+    """
+    rows = [dict(e, status="not-reviewed", source="recon") for e in entries]
+    problems = []
+    marks = (coverage or {}).get("entries") if isinstance(coverage, dict) else None
+    if coverage is not None and not isinstance(marks, list):
+        problems.append("coverage.json has no entries list")
+        marks = []
+    by_line = {(r["path"], r["line"]): r for r in rows}
+    file_marks = {}
+    for n, m in enumerate(marks or []):
+        if not isinstance(m, dict) or not isinstance(m.get("path"), str) or not m["path"].strip():
+            problems.append("entry %d: needs a path" % n)
+            continue
+        status = m.get("status")
+        if status not in STATUSES:
+            problems.append("entry %d (%s): status must be one of %s" % (n, m["path"], ", ".join(STATUSES)))
+            continue
+        reason = m.get("reason") if isinstance(m.get("reason"), str) else ""
+        if status == "excluded" and not reason.strip():
+            problems.append("entry %d (%s): excluded needs a reason" % (n, m["path"]))
+            continue
+        path = _norm(m["path"])
+        line = m.get("line")
+        if line is None:
+            file_marks[path] = (status, reason)
+            continue
+        if not isinstance(line, int) or isinstance(line, bool) or line < 1:
+            problems.append("entry %d (%s): line must be a positive integer" % (n, path))
+            continue
+        row = by_line.get((path, line))
+        if row is None:
+            kind = m.get("kind") if m.get("kind") in KINDS else "other"
+            label = m.get("label") if isinstance(m.get("label"), str) else ""
+            row = {"kind": kind, "path": path, "line": line, "label": label[:120], "source": "reviewer"}
+            rows.append(row)
+            by_line[(path, line)] = row
+        row["status"], row["marked"] = status, True
+        if reason:
+            row["reason"] = reason[:300]
+    for row in rows:
+        if not row.pop("marked", False) and row["path"] in file_marks:
+            row["status"], reason = file_marks[row["path"]]
+            if reason:
+                row["reason"] = reason[:300]
+    return {"rows": rows, "problems": problems}
+
+
+def counts(rows):
+    out = {}
+    for r in rows:
+        k = out.setdefault(r["kind"], {s: 0 for s in STATUSES})
+        k[r["status"]] += 1
+    return out

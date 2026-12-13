@@ -11,8 +11,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib import coverage  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, out_dir, read_json, read_text,  # noqa: E402
-                        safe_which, write_text, GIT_SAFE_ARGS)
+                        safe_which, write_json, write_text, GIT_SAFE_ARGS)
 
 
 def commit(project):
@@ -47,7 +48,53 @@ def scanner_only(findings_doc):
     return not any(n.startswith(("agent", "live-")) for n in inputs)
 
 
-def render(project, findings_doc, recon, tools, notes):
+def inventory(recon, cov):
+    """Merged entry point inventory for entry-points.json, or None when recon predates entries."""
+    if not recon or "entries" not in recon:
+        return None
+    merged = coverage.merge(recon["entries"], cov)
+    rows = merged["rows"]
+    return {"discovered": recon.get("entries_total", len(recon["entries"])), "listed": len(recon["entries"]),
+            "added_by_reviewer": sum(1 for r in rows if r["source"] == "reviewer"),
+            "coverage_file": cov is not None, "problems": merged["problems"],
+            "counts": coverage.counts(rows), "entries": rows}
+
+
+def coverage_section(inv):
+    out = ["## Entry point coverage", ""]
+    rows = inv["entries"]
+    if not rows:
+        return out + ["Static discovery found no entry points. It matches common route, action, RPC, job and "
+                      "MCP tool patterns, so this does not mean the project has none.", ""]
+    out.append("Static discovery found %d entry points%s; the reviewer added %d. Discovery is pattern based and "
+               "misses dynamic or config-driven registration, so treat these counts as a floor, not a full list." % (
+                   inv["discovered"], " (first %d listed)" % inv["listed"] if inv["listed"] < inv["discovered"] else "",
+                   inv["added_by_reviewer"]))
+    if not inv["coverage_file"]:
+        out.append("")
+        out.append("**No coverage.json for this run**, so every entry point is counted as not reviewed.")
+    out += ["", "| Kind | Found | Reviewed | Excluded | Not reviewed |", "|---|---|---|---|---|"]
+    for kind in coverage.KINDS:
+        c = inv["counts"].get(kind)
+        if c:
+            out.append("| %s | %d | %d | %d | %d |" % (kind, sum(c.values()), c["reviewed"], c["excluded"], c["not-reviewed"]))
+    out.append("")
+    for status, title in (("not-reviewed", "Not reviewed"), ("excluded", "Excluded")):
+        picked = [r for r in rows if r["status"] == status]
+        if picked:
+            out += ["%s (%d):" % (title, len(picked)), ""]
+            for r in picked[:40]:
+                out.append("- `%s:%d` %s %s%s" % (r["path"], r["line"], r["kind"], esc(r.get("label")),
+                                                   ": %s" % esc(r["reason"]) if r.get("reason") else ""))
+            if len(picked) > 40:
+                out.append("- ... %d more in entry-points.json" % (len(picked) - 40))
+            out.append("")
+    if inv["problems"]:
+        out += ["coverage.json entries ignored: " + "; ".join(esc(p) for p in inv["problems"][:10]), ""]
+    return out
+
+
+def render(project, findings_doc, recon, tools, notes, inv=None):
     fs = findings_doc.get("findings", [])
     out = ["# Security report", ""]
     c = commit(project)
@@ -151,6 +198,8 @@ def render(project, findings_doc, recon, tools, notes):
         if any(x.get("status") in problems for x in sups):
             out.append("")
 
+    if inv is not None:
+        out += coverage_section(inv)
     out += ["## Scope and limits", ""]
     out.append(notes.strip() if notes.strip() else "_The agent did not write notes.md for this run._")
     out.append("")
@@ -174,8 +223,18 @@ def main():
     if doc is None:
         print("No findings.json. Run triage.py first.", file=sys.stderr)
         sys.exit(2)
-    text = render(project, doc, read_json(os.path.join(od, "recon.json"), {}),
-                  read_json(os.path.join(od, "tools.json"), []), read_text(os.path.join(od, "notes.md")))
+    recon = read_json(os.path.join(od, "recon.json"), {})
+    try:
+        cov, bad = read_json(os.path.join(od, "coverage.json")), False
+    except ValueError:
+        cov, bad = {}, True  # count nothing as reviewed
+    inv = inventory(recon, cov)
+    if inv is not None and bad:
+        inv["problems"] = ["coverage.json is not valid JSON"]
+    if inv is not None:
+        write_json(os.path.join(od, "entry-points.json"), inv)
+    text = render(project, doc, recon, read_json(os.path.join(od, "tools.json"), []),
+                  read_text(os.path.join(od, "notes.md")), inv)
     path = os.path.join(od, "security-report.md")
     write_text(path, text)
     print("Wrote %s (%d findings)" % (path, len(doc.get("findings", []))))

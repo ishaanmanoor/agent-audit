@@ -111,7 +111,21 @@ This is the part scanners can't do. Work through it in this order.
 1. **Entry point inventory.** List every route, handler, server action, RPC, webhook and MCP
    tool (start from `recon.json` `entry_points`, then grep for more). For each one note: who
    can call it, which auth check runs (follow the middleware and guard chain), what data it
-   touches and whose.
+   touches and whose. Record coverage in `<project>/.security-audit/coverage.json`:
+
+   ```json
+   {"entries": [
+     {"path": "src/routes/notes.js", "line": 17, "status": "reviewed"},
+     {"path": "src/ws.js", "line": 4, "kind": "route", "label": "WS /live", "status": "reviewed"},
+     {"path": "scripts/seed.js", "status": "excluded", "reason": "dev seed script, not deployed"}
+   ]}
+   ```
+
+   `status` is `reviewed`, `excluded` (needs `reason`) or `not-reviewed`. `path` + `line` marks
+   one `recon.json` `entries` item; an entry recon missed is added with `kind` (route,
+   webhook, server-action, rpc, job, mcp-tool, other) and `label`; `path` alone marks every
+   entry in that file. Anything you don't mark is reported as not reviewed, so mark only what
+   you actually traced.
 2. **Core checks.** Go through every check in `packs/core/PACK.md`. Prioritise broken access
    control and IDOR, missing auth on routes and tools, injection, unsafe deserialization,
    SSRF, client-side secrets, weak session handling, broad CORS, missing rate limits on
@@ -226,7 +240,7 @@ If the project is too big to read fully, prioritise in this order: auth and sess
 data access for user-owned records, admin and internal routes, anything touching money,
 files, shells or outbound HTTP, then the rest. If your agent supports subagents, you may
 split phase 3 by area; give each subagent this file and the relevant PACK.md, and merge their
-candidates into `agent.json`. Record what you did not cover in `notes.md`.
+candidates into `agent.json` and their marks into `coverage.json`. Record what you did not cover in `notes.md`.
 
 ## Phase 4: Live testing
 
@@ -334,13 +348,14 @@ Then:
 python3 AGENT_AUDIT_ROOT/scripts/report.py <project>
 ```
 
-This writes `security-report.md`. In chat, give the user:
+This writes `security-report.md` (with entry point coverage) and `entry-points.json`. In chat, give the user:
 
 1. One line with counts by severity.
 2. A table of critical and high findings: id, title, location, confidence.
 3. The number of medium and low findings.
 4. The path to the report.
 5. The scanners that were missing.
+6. Entry point coverage: how many were reviewed and how many were not.
 
 If the user wants SARIF for code scanning, run `python3 AGENT_AUDIT_ROOT/scripts/sarif.py <project>`.
 On a public repo add `--max-severity medium`: pull request annotations there are public.

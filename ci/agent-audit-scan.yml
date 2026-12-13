@@ -109,3 +109,4 @@ jobs:
             app/.security-audit/findings.json
             app/.security-audit/findings.sarif
             app/.security-audit/tools.json
+            app/.security-audit/entry-points.json

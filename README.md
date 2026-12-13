@@ -63,7 +63,8 @@ See [adapters/README.md](adapters/README.md) for per-agent details and user-wide
 
 Everything lands in `.security-audit/` in your project (the installer adds it to `.gitignore`):
 
-- `security-report.md`: ranked findings with impact, reproduction and fix
+- `security-report.md`: ranked findings with impact, reproduction and fix, plus which entry points were reviewed
+- `entry-points.json`: every discovered route, action, RPC, job and MCP tool with its review status (from `coverage.json`)
 - `findings.json`: the same findings, one object per [schema/finding.json](schema/finding.json)
 - `recon.json`, `tools.json`, `raw/`: what was detected, which scanners ran, their raw output
 - `findings.sarif` (optional, `scripts/sarif.py`): for GitHub code scanning and other SARIF tools
@@ -122,7 +123,7 @@ privately (the issue filer uses draft security advisories for them).
 [ci/agent-audit-scan.yml](ci/agent-audit-scan.yml) is an optional GitHub Actions workflow. Copy it to
 `.github/workflows/` in your project. It runs recon, semgrep, gitleaks, osv-scanner, the pack
 scripts, triage and the report, then uploads `security-report.md`, `findings.json`,
-`findings.sarif` and `tools.json` as a 7-day artifact. The job summary shows counts only.
+`findings.sarif`, `tools.json` and `entry-points.json` as a 7-day artifact. The job summary shows counts only.
 
 What it does not do:
 
