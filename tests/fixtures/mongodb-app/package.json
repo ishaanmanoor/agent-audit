@@ -1,0 +1,10 @@
+{
+  "name": "cedar-accounts",
+  "private": true,
+  "dependencies": {
+    "mongodb": "^6.0.0",
+    "mongoose": "^8.0.0",
+    "zod": "^3.0.0",
+    "escape-string-regexp": "^5.0.0"
+  }
+}

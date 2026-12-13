@@ -1,0 +1,91 @@
+rules:
+  - id: mongodb-request-filter
+    message: A request object is passed directly as a MongoDB filter. Rebuild the filter from validated fields.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: mongodb.query.request-filter
+        area: injection
+        severity: high
+        confidence: likely
+        pack: mongodb
+    pattern-regex: '\.(?:find|findOne|updateOne|deleteMany)\s*\(\s*req\.(?:body|query)(?:\.[A-Za-z_$][\w$]*)?\s*[,)]'
+
+  - id: mongodb-request-operator
+    message: A MongoDB server-side operator receives request input. Avoid caller-controlled query operators.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: mongodb.query.request-operator
+        area: injection
+        severity: high
+        confidence: likely
+        pack: mongodb
+    pattern-regex: '\$(?:where|function|accumulator|regex)\s*:\s*req\.(?:body|query)(?:\.[A-Za-z_$][\w$]*)?'
+
+  - id: mongodb-request-map-reduce
+    message: A mapReduce operation receives request input as executable query logic.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: mongodb.query.request-map-reduce
+        area: injection
+        severity: high
+        confidence: suspected
+        pack: mongodb
+    pattern-regex: '\.mapReduce\s*\(\s*req\.(?:body|query)\b'
+
+  - id: mongodb-request-body-update
+    message: A Mongoose update receives the complete request body. Build the update from an explicit field allowlist.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: mongodb.mass-assignment
+        area: access-control
+        severity: high
+        confidence: likely
+        pack: mongodb
+    pattern-regex: '(?:create|findByIdAndUpdate|findOneAndUpdate|updateOne|updateMany)\s*\([^;\n]*(?:\breq\.body\s*[,)}]|\$set\s*:\s*req\.body\b)'
+
+  - id: mongodb-query-sanitization-disabled
+    message: Mongoose query sanitization is disabled. Verify that untrusted filter objects cannot reach the database.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      agent_audit:
+        rule_id: mongodb.mongoose.query-safety-disabled
+        area: config
+        severity: high
+        confidence: likely
+        pack: mongodb
+    pattern-regex: 'mongoose\.set\s*\(\s*"(?:strictQuery|sanitizeFilter)"\s*,\s*false\s*\)'
+
+  - id: mongodb-connection-credentials
+    message: A MongoDB connection URI contains a username and password in source.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: mongodb.connection.hardcoded-credentials
+        area: secrets
+        severity: critical
+        confidence: likely
+        pack: mongodb
+    pattern-regex: '(?i)mongodb(?:\+srv)?://[^:/@\s]+:[^@/\s]+@[^/\s]+'
+
+  - id: mongodb-tls-disabled
+    message: MongoDB TLS is disabled or configured to accept invalid certificates.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: mongodb.connection.tls-disabled
+        area: config
+        severity: high
+        confidence: likely
+        pack: mongodb
+    pattern-regex: '(?i)(?:\btls\s*:\s*false\b|\btls\s*=\s*false\b|\btlsInsecure\s*:\s*true\b|\btlsAllowInvalidCertificates\s*:\s*true\b)'
