@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import coverage  # noqa: E402
+from lib import coverage, standards  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, out_dir, read_json, read_text,  # noqa: E402
                         safe_which, write_json, write_text, GIT_SAFE_ARGS)
 
@@ -94,6 +94,41 @@ def coverage_section(inv):
     return out
 
 
+def standards_line(f):
+    """'OWASP A03:2021; API8:2023; CWE Top 25 #2' for a finding, or '' when its CWEs map to nothing."""
+    found = standards.lookup(f.get("cwe"))
+    parts = [standards.short(c) for key, _t, _l in standards.LISTS for c in found.get(key, [])]
+    if found.get("cwe_top25"):
+        parts.append("CWE Top 25 2025: " + ", ".join(found["cwe_top25"]))
+    return "; ".join(parts)
+
+
+def standards_section(fs):
+    """Findings per standard category. Labels only; severity and rank come from triage."""
+    found = [standards.lookup(f.get("cwe")) for f in fs]
+    rows = []
+    for key, title, table in standards.LISTS:
+        for cat in table:
+            n = sum(1 for x in found if cat in x.get(key, []))
+            if n:
+                rows.append((title, cat, n))
+    top25 = sum(1 for x in found if x.get("cwe_top25"))
+    unmapped = sum(1 for x in found if not x)
+    if not rows and not top25:
+        return []
+    out = ["## Standards", "", "Findings mapped from their CWE ids. This labels findings; it does not claim compliance "
+           "with any standard, and a category with no findings was not necessarily tested.", "",
+           "| Standard | Category | Findings |", "|---|---|---|"]
+    for title, cat, n in rows:
+        out.append("| %s | %s | %d |" % (title, cat, n))
+    if top25:
+        out.append("| CWE Top 25 2025 | any listed weakness | %d |" % top25)
+    out.append("")
+    if unmapped:
+        out += ["%d %s no CWE that maps to these lists." % (unmapped, "finding has" if unmapped == 1 else "findings have"), ""]
+    return out
+
+
 def render(project, findings_doc, recon, tools, notes, inv=None):
     fs = findings_doc.get("findings", [])
     out = ["# Security report", ""]
@@ -160,6 +195,8 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
             out.append("- Found by: %s%s" % (f.get("tool") or f["source"], ", pack %s" % f["pack"] if f.get("pack") else ""))
             if f.get("cwe"):
                 out.append("- CWE: %s" % ", ".join(f["cwe"]))
+                if standards_line(f):
+                    out.append("- Standards: %s" % standards_line(f))
             out.append("- Fingerprint: `%s`" % f["fingerprint"])
             out.append("- Location: " + ", ".join("`%s`" % loc_str(l) for l in f["locations"]))
             out.append("")
@@ -174,6 +211,7 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
                 out += ["References: " + ", ".join(f["references"]), ""]
     else:
         out += ["## Findings", "", "No findings survived triage.", ""]
+    out += standards_section(fs)
 
     sups = findings_doc.get("suppressions", [])
     if accepted or sups:

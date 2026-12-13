@@ -160,10 +160,11 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 - **Fix:** explicit origin allowlist.
 
 #### core.config.insecure-defaults
-- **Area:** config. **Severity guide:** high when a default credential or secret works in production; medium for debug mode in production config.
-- **Look for:** fallback secrets (`|| "dev-secret"`), default admin accounts, `DEBUG=True`/`app.run(debug=True)` in deployable config, TLS verification disabled (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`), weak crypto for security purposes (MD5/SHA1 for signatures, ECB, static IVs), open redirects (`res.redirect(req.query.next)`).
-- **Not a finding when:** clearly scoped to tests or local dev and not reachable in production builds.
-- **Fix:** fail closed on missing config; remove the default.
+- **Area:** config. **Severity guide:** high when a default credential or secret works in production, or a missing setting turns off authentication or a signature check; medium for debug mode, `*` CORS or disabled TLS verification as the fallback in production config.
+- **Look for:** code that is secure only when a setting is present (fail-open): a check skipped when an env flag is unset (`if (!process.env.AUTH_ENABLED) return next()`, `return unless ENV["AUTH_ENABLED"]`), a signature check that passes when its secret is empty (`if not secret: return True`), permissive fallbacks (`getenv("CORS_ORIGINS", "*")`, `"0.0.0.0"`, `DEBUG` defaulting to true, `VERIFY_TLS` defaulting to false), behaviour that is safe only when `NODE_ENV`/`APP_ENV` equals `production` (stack traces, insecure cookies), and seeded accounts with fixed passwords. Also fallback secrets (`|| "dev-secret"`), default admin accounts, `DEBUG=True`/`app.run(debug=True)` in deployable config, TLS verification disabled (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`), weak crypto for security purposes (MD5/SHA1 for signatures, ECB, static IVs), open redirects (`res.redirect(req.query.next)`).
+- **Confirm by:** checking whether production sets the value: Dockerfiles, compose files, Kubernetes manifests, Terraform, `.env.example`, platform config (`fly.toml`, `render.yaml`, `vercel.json`, `app.yaml`), CI deploy steps. Report as likely only when nothing in the repo sets it; when deploy config sets it, report as suspected with that file named, or leave it out if the setting is enforced.
+- **Not a finding when:** clearly scoped to tests or local dev and not reachable in production builds, or the app refuses to start without the setting (`throw` at module load, `os.environ["X"]`, `ENV.fetch("X")` with no default).
+- **Fix:** fail closed on missing config: require the setting at startup and remove the default.
 
 #### core.config.prompt-injection-bait
 - **Area:** config. **Severity guide:** low, unless it targets automated reviewers to hide real issues (medium).

@@ -4,6 +4,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-732"]
       agent_audit:
         rule_id: hosted.appwrite.write-any
         area: access-control
@@ -17,6 +18,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-798"]
       agent_audit:
         rule_id: hosted.appwrite.server-key-client
         area: secrets
@@ -30,6 +32,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-862"]
       agent_audit:
         rule_id: hosted.pocketbase.empty-collection-rule
         area: access-control
@@ -43,6 +46,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     metadata:
+      cwe: ["CWE-798"]
       agent_audit:
         rule_id: hosted.pocketbase.admin-credential
         area: secrets
@@ -56,6 +60,7 @@ rules:
     languages: [generic]
     severity: ERROR
     metadata:
+      cwe: ["CWE-798"]
       agent_audit:
         rule_id: hosted.sql.connection-uri
         area: secrets

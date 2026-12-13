@@ -1,0 +1,206 @@
+rules:
+  - id: js-env-flag-skips-check
+    message: A security check is skipped when an environment flag is unset. A missing setting in production turns the check off.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1188"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: suspected, pack: core}
+    patterns:
+      - pattern-either:
+          - pattern: if (!process.env.$V) return $NEXT();
+          - pattern: if (process.env.$V !== $X) return $NEXT();
+          - pattern: if (process.env.$V != $X) return $NEXT();
+      - metavariable-regex: {metavariable: $V, regex: '(?i).*(auth|csrf|signature|verif|security|guard|protect).*'}
+
+  - id: py-env-flag-skips-check
+    message: A security check is skipped when an environment flag is unset. A missing setting in production turns the check off.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1188"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: suspected, pack: core}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if not os.getenv("$V", ...):
+                  return $VIEW(...)
+          - pattern: |
+              if not os.environ.get("$V", ...):
+                  return $VIEW(...)
+          - pattern: |
+              if os.getenv("$V", ...) != $X:
+                  return $VIEW(...)
+          - pattern: |
+              if os.environ.get("$V", ...) != $X:
+                  return $VIEW(...)
+      - metavariable-regex: {metavariable: $V, regex: '(?i).*(auth|csrf|signature|verif|security|guard|protect).*'}
+
+  - id: rb-env-flag-skips-check
+    message: A security check is skipped when an environment flag is unset. A missing setting in production turns the check off.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1188"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: suspected, pack: core}
+    patterns:
+      - pattern-either:
+          - pattern: return unless ENV[$V]
+          - pattern: return unless ENV.fetch($V, ...)
+          - pattern: return if ENV[$V].nil?
+          - pattern: return if ENV[$V].blank?
+      - metavariable-regex: {metavariable: $V, regex: '(?i).*(auth|csrf|signature|verif|security|guard|protect).*'}
+
+  - id: js-empty-secret-passes
+    message: The signature check passes when its secret is empty. Without the setting, any caller is accepted.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1188", "CWE-347"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: likely, pack: core}
+    patterns:
+      - pattern-either:
+          - pattern: if (!$S) return true;
+          - pattern: if (!$S) { return true; }
+      - metavariable-regex: {metavariable: $S, regex: '(?i).*(secret|key|token|signing).*'}
+
+  - id: py-empty-secret-passes
+    message: The signature check passes when its secret is empty. Without the setting, any caller is accepted.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1188", "CWE-347"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: likely, pack: core}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if not $S:
+                  return True
+          - pattern: |
+              if $S is None:
+                  return True
+      - metavariable-regex: {metavariable: $S, regex: '(?i).*(secret|key|token|signing).*'}
+
+  - id: rb-empty-secret-passes
+    message: The signature check passes when its secret is empty. Without the setting, any caller is accepted.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1188", "CWE-347"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: likely, pack: core}
+    patterns:
+      - pattern-either:
+          - pattern: return true if $S.blank?
+          - pattern: return true if $S.nil?
+          - pattern: return true unless $S
+          - pattern: return true if $S.to_s.empty?
+      - metavariable-regex: {metavariable: $S, regex: '(?i).*(secret|key|token|signing).*'}
+
+  - id: js-permissive-env-default
+    message: A missing setting falls back to a permissive value (any origin, all interfaces, debug on or TLS checks off).
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-1188"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: medium, confidence: suspected, pack: core}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: process.env.$V || "$D"
+              - pattern: process.env.$V ?? "$D"
+          - metavariable-regex: {metavariable: $D, regex: '^(\*|0\.0\.0\.0)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: process.env.$V || "$D"
+              - pattern: process.env.$V ?? "$D"
+          - metavariable-regex: {metavariable: $V, regex: '(?i).*debug.*'}
+          - metavariable-regex: {metavariable: $D, regex: '(?i)^(true|1|yes|on)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: process.env.$V || "$D"
+              - pattern: process.env.$V ?? "$D"
+          - metavariable-regex: {metavariable: $V, regex: '(?i).*(verify|tls|ssl).*'}
+          - metavariable-regex: {metavariable: $D, regex: '(?i)^(false|0|no|off)$'}
+
+  - id: py-permissive-env-default
+    message: A missing setting falls back to a permissive value (any origin, all interfaces, debug on or TLS checks off).
+    languages: [python]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-1188"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: medium, confidence: suspected, pack: core}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: os.getenv("$V", "$D")
+              - pattern: os.environ.get("$V", "$D")
+          - metavariable-regex: {metavariable: $D, regex: '^(\*|0\.0\.0\.0)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: os.getenv("$V", "$D")
+              - pattern: os.environ.get("$V", "$D")
+          - metavariable-regex: {metavariable: $V, regex: '(?i).*debug.*'}
+          - metavariable-regex: {metavariable: $D, regex: '(?i)^(true|1|yes|on)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: os.getenv("$V", "$D")
+              - pattern: os.environ.get("$V", "$D")
+          - metavariable-regex: {metavariable: $V, regex: '(?i).*(verify|tls|ssl).*'}
+          - metavariable-regex: {metavariable: $D, regex: '(?i)^(false|0|no|off)$'}
+
+  - id: rb-permissive-env-default
+    message: A missing setting falls back to a permissive value (any origin, all interfaces, debug on or TLS checks off).
+    languages: [ruby]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-1188"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: medium, confidence: suspected, pack: core}
+    pattern-either:
+      - patterns:
+          - pattern: ENV.fetch($V, "$D")
+          - metavariable-regex: {metavariable: $D, regex: '^(\*|0\.0\.0\.0)$'}
+      - patterns:
+          - pattern: ENV.fetch($V, "$D")
+          - metavariable-regex: {metavariable: $V, regex: '(?i).*debug.*'}
+          - metavariable-regex: {metavariable: $D, regex: '(?i)^(true|1|yes|on)$'}
+      - patterns:
+          - pattern: ENV.fetch($V, "$D")
+          - metavariable-regex: {metavariable: $V, regex: '(?i).*(verify|tls|ssl).*'}
+          - metavariable-regex: {metavariable: $D, regex: '(?i)^(false|0|no|off)$'}
+
+  - id: js-seeded-default-credential
+    message: An account is created with a fixed password. Anyone who knows the default can sign in if it reaches production.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1392", "CWE-798"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: likely, pack: core}
+    pattern-either:
+      - pattern: '$M.create({..., data: {..., password: "$P", ...}, ...})'
+      - pattern: '$M.create({..., password: "$P", ...})'
+      - pattern: '$M.insert({..., password: "$P", ...})'
+
+  - id: py-seeded-default-credential
+    message: An account is created with a fixed password. Anyone who knows the default can sign in if it reaches production.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1392", "CWE-798"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: likely, pack: core}
+    pattern-either:
+      - pattern: $M.create_superuser(..., password="$P", ...)
+      - pattern: $M.create_user(..., password="$P", ...)
+      - pattern: $M.create_superuser($U, $E, "$P", ...)
+      - pattern: $M.create_user($U, $E, "$P", ...)
+
+  - id: rb-seeded-default-credential
+    message: An account is created with a fixed password. Anyone who knows the default can sign in if it reaches production.
+    languages: [ruby]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-1392", "CWE-798"]
+      agent_audit: {rule_id: core.config.insecure-defaults, area: config, severity: high, confidence: likely, pack: core}
+    pattern-either:
+      - pattern: '$M.create!(..., password: "$P", ...)'
+      - pattern: '$M.create(..., password: "$P", ...)'
+      - pattern: '$M.find_or_create_by!(...) { |$U| $U.password = "$P" }'

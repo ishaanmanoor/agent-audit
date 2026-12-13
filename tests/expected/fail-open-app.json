@@ -1,0 +1,35 @@
+{
+  "fixture": "fail-open-app",
+  "packs": ["core"],
+  "must_find": [
+    {"id": "node-auth-flag-unset", "path": "node/src/auth.js", "lines": [4, 4], "area": ["config", "auth", "access-control"], "min_severity": "high"},
+    {"id": "node-webhook-empty-secret", "path": "node/src/webhooks.js", "lines": [4, 5], "area": ["config", "auth"], "min_severity": "high"},
+    {"id": "node-cors-default-any", "path": "node/src/server.js", "lines": [5, 5], "area": ["config"], "min_severity": "medium"},
+    {"id": "node-seed-admin-password", "path": "node/src/seed.js", "lines": [4, 4], "area": ["config", "secrets", "auth"], "min_severity": "high"},
+    {"id": "node-stack-unless-production", "path": "node/src/server.js", "lines": [11, 14], "area": ["config", "data-exposure"], "min_severity": "low", "semgrep": false},
+    {"id": "python-auth-flag-unset", "path": "python/app/auth.py", "lines": [12, 13], "area": ["config", "auth", "access-control"], "min_severity": "high"},
+    {"id": "python-webhook-empty-secret", "path": "python/app/webhooks.py", "lines": [7, 9], "area": ["config", "auth"], "min_severity": "high"},
+    {"id": "python-debug-default-on", "path": "python/app/settings.py", "lines": [3, 3], "area": ["config"], "min_severity": "medium"},
+    {"id": "python-cors-default-any", "path": "python/app/settings.py", "lines": [4, 4], "area": ["config"], "min_severity": "medium"},
+    {"id": "python-tls-verify-default-off", "path": "python/app/settings.py", "lines": [5, 5], "area": ["config"], "min_severity": "medium"},
+    {"id": "python-cookie-secure-unless-production", "path": "python/app/settings.py", "lines": [10, 10], "area": ["config", "auth"], "min_severity": "low", "semgrep": false},
+    {"id": "python-seed-superuser-password", "path": "python/app/seed.py", "lines": [7, 7], "area": ["config", "secrets", "auth"], "min_severity": "high"},
+    {"id": "ruby-auth-flag-unset", "path": "ruby/app/controllers/application_controller.rb", "lines": [7, 7], "area": ["config", "auth", "access-control"], "min_severity": "high"},
+    {"id": "ruby-webhook-empty-secret", "path": "ruby/app/controllers/webhooks_controller.rb", "lines": [3, 4], "area": ["config", "auth"], "min_severity": "high"},
+    {"id": "ruby-cors-default-any", "path": "ruby/config/cors.rb", "lines": [3, 3], "area": ["config"], "min_severity": "medium"},
+    {"id": "ruby-seed-admin-password", "path": "ruby/db/seeds.rb", "lines": [1, 1], "area": ["config", "secrets", "auth"], "min_severity": "high"}
+  ],
+  "must_not_flag": [
+    {"id": "node-admin-flag-required-at-boot", "path": "node/src/adminAuth.js", "lines": [3, 5]},
+    {"id": "node-mail-webhook-rejects-empty-secret", "path": "node/src/mailWebhooks.js", "lines": [4, 5]},
+    {"id": "node-report-origin-required", "path": "node/src/server.js", "lines": [7, 9]},
+    {"id": "node-seed-password-from-env", "path": "node/src/seed.js", "lines": [5, 5]},
+    {"id": "python-staff-flag-required-at-boot", "path": "python/app/auth.py", "lines": [21, 22]},
+    {"id": "python-mail-webhook-rejects-empty-secret", "path": "python/app/webhooks.py", "lines": [16, 18]},
+    {"id": "python-report-origins-required", "path": "python/app/settings.py", "lines": [7, 8]},
+    {"id": "python-seed-password-from-env", "path": "python/app/seed.py", "lines": [8, 8]},
+    {"id": "ruby-mail-webhook-rejects-empty-secret", "path": "ruby/app/controllers/webhooks_controller.rb", "lines": [11, 12]},
+    {"id": "ruby-report-origins-required", "path": "ruby/config/cors.rb", "lines": [8, 9]},
+    {"id": "ruby-seed-password-from-env", "path": "ruby/db/seeds.rb", "lines": [2, 2]}
+  ]
+}
