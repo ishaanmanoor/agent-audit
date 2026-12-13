@@ -1,0 +1,101 @@
+rules:
+  - id: firebase-public-access
+    message: A Firebase rule grants access without a condition. Check whether public access is intended for this resource.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.rules.public-access
+        area: access-control
+        severity: critical
+        confidence: likely
+        pack: firebase
+    pattern-regex: 'allow\s+(?:read\s*,\s*write|read|write)\s*:\s*if\s+true\s*;'
+
+  - id: firebase-signed-in-only
+    message: A Firebase rule checks sign-in but not ownership. Verify that callers cannot access another user's records.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.rules.signed-in-only
+        area: access-control
+        severity: high
+        confidence: likely
+        pack: firebase
+    pattern-regex: 'allow\s+(?:read\s*,\s*write|read|write)\s*:\s*if\s+request\.auth\s*!=\s*null\s*;'
+
+  - id: firebase-database-public-write
+    message: A Realtime Database rule grants a read or write at this path to everyone.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.database.public-access
+        area: access-control
+        severity: critical
+        confidence: likely
+        pack: firebase
+    pattern-regex: '"\.(?:read|write)"\s*:\s*true'
+
+  - id: firebase-client-admin-sdk
+    message: The Admin SDK appears in source. Confirm this module cannot be bundled into a client application.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.client.admin-sdk
+        area: secrets
+        severity: critical
+        confidence: suspected
+        pack: firebase
+    paths:
+      include:
+        - src/client/**
+    pattern-regex: 'firebase-admin'
+
+  - id: firebase-client-service-account
+    message: A service-account private key appears in client files. Remove the credential and rotate it if it was real.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.client.service-account
+        area: secrets
+        severity: critical
+        confidence: likely
+        pack: firebase
+    paths:
+      include:
+        - src/client/**
+    pattern-regex: '"private_key"\s*:\s*"'
+
+  - id: firebase-client-role-write
+    message: A client write includes a role or owner field. Keep authorization fields under trusted server control.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.client.trusted-field-write
+        area: access-control
+        severity: high
+        confidence: likely
+        pack: firebase
+    pattern-either:
+      - pattern: 'updateDoc($REF, { ..., role: $VALUE, ... })'
+      - pattern: 'updateDoc($REF, { ..., ownerId: $VALUE, ... })'
+      - pattern: 'setDoc($REF, { ..., role: $VALUE, ... }, ...)'
+      - pattern: 'setDoc($REF, { ..., ownerId: $VALUE, ... }, ...)'
+
+  - id: firebase-callable-first-action
+    message: A callable handler returns from request data before checking the caller. Verify authentication and authorization first.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: firebase.functions.callable-auth
+        area: access-control
+        severity: high
+        confidence: suspected
+        pack: firebase
+    pattern-regex: 'onCall\s*\(\s*async\s*\(\s*request\s*\)\s*=>\s*\{\s*return\b'

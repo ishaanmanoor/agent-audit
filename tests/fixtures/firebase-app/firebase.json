@@ -1,0 +1,43 @@
+{
+  "firestore": [
+    {
+      "database": "(default)",
+      "rules": "firestore.rules"
+    },
+    {
+      "database": "accounts",
+      "rules": "firestore-owner.rules"
+    },
+    {
+      "database": "reports",
+      "rules": "firestore-recursive.rules"
+    },
+    {
+      "database": "operations",
+      "rules": "firestore-claims.rules"
+    }
+  ],
+  "storage": [
+    {
+      "target": "invoices",
+      "rules": "storage.rules"
+    },
+    {
+      "target": "profiles",
+      "rules": "storage-profiles.rules"
+    }
+  ],
+  "database": [
+    {
+      "instance": "cedar-primary",
+      "rules": "database.rules.json"
+    },
+    {
+      "instance": "cedar-profiles",
+      "rules": "database-profiles.json"
+    }
+  ],
+  "functions": {
+    "source": "functions"
+  }
+}
