@@ -1,0 +1,28 @@
+{
+  "fixture": "sql-orm-app",
+  "packs": ["core", "sql-orm"],
+  "must_find": [
+    {"id": "prisma-raw-query", "path": "src/db/invoiceSearch.ts", "lines": [4, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "knex-order-from-request", "path": "src/db/invoiceSort.ts", "lines": [4, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "sqlalchemy-formatted-query", "path": "app/receipt_search.py", "lines": [5, 5], "area": ["injection"], "min_severity": "high"},
+    {"id": "request-body-update", "path": "src/routes/updateCustomer.ts", "lines": [4, 4], "area": ["access-control"], "min_severity": "high"},
+    {"id": "permissive-row-policy", "path": "prisma/migrations/20260301000000_invoice_policies/migration.sql", "lines": [3, 3], "area": ["access-control"], "min_severity": "high"},
+    {"id": "grant-all-to-public", "path": "prisma/migrations/20260301000000_invoice_policies/migration.sql", "lines": [4, 4], "area": ["access-control"], "min_severity": "critical"},
+    {"id": "database-credentials-in-source", "path": "src/db/connectionUri.ts", "lines": [1, 1], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "database-tls-disabled", "path": "src/db/poolOptions.ts", "lines": [1, 1], "area": ["config"], "min_severity": "high"},
+    {"id": "tenant-query-without-scope", "path": "src/repositories/invoiceHistory.ts", "lines": [5, 5], "area": ["access-control"], "min_severity": "high", "semgrep": false},
+    {"id": "security-definer-without-search-path", "path": "prisma/migrations/20260303000000_refresh_summary/migration.sql", "lines": [1, 1], "area": ["access-control"], "min_severity": "high", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "prisma-tagged-query", "path": "src/db/invoiceSearchList.ts", "lines": [3, 4]},
+    {"id": "knex-allowlisted-sort", "path": "src/db/invoiceSortOptions.ts", "lines": [3, 7]},
+    {"id": "sqlalchemy-bound-query", "path": "app/receipt_query.py", "lines": [4, 6]},
+    {"id": "explicit-customer-fields", "path": "src/routes/updateCustomerContact.ts", "lines": [3, 6]},
+    {"id": "tenant-row-policy", "path": "prisma/migrations/20260302000000_invoice_catalog/migration.sql", "lines": [3, 3]},
+    {"id": "limited-runtime-grant", "path": "prisma/migrations/20260302000000_invoice_catalog/migration.sql", "lines": [4, 4]},
+    {"id": "database-url-from-env", "path": "src/db/connectionFromEnv.ts", "lines": [1, 1]},
+    {"id": "verified-tls-and-runtime-role", "path": "src/db/pool.ts", "lines": [1, 5]},
+    {"id": "tenant-scoped-query", "path": "src/repositories/tenantInvoices.ts", "lines": [3, 4]},
+    {"id": "security-definer-fixed-path", "path": "prisma/migrations/20260304000000_refresh_catalog/migration.sql", "lines": [1, 1]}
+  ]
+}
