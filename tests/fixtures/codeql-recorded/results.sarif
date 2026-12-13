@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {"name": "CodeQL", "organization": "GitHub", "semanticVersion": "2.20.4", "rules": []},
+        "extensions": [
+          {
+            "name": "codeql/javascript-queries",
+            "semanticVersion": "1.4.0",
+            "rules": [
+              {
+                "id": "js/sql-injection",
+                "name": "js/sql-injection",
+                "shortDescription": {"text": "Database query built from user-controlled sources"},
+                "defaultConfiguration": {"enabled": true, "level": "error"},
+                "properties": {"tags": ["security", "external/cwe/cwe-089", "external/cwe/cwe-090"],
+                               "precision": "high", "security-severity": "8.8", "kind": "path-problem"}
+              },
+              {
+                "id": "js/path-injection",
+                "name": "js/path-injection",
+                "shortDescription": {"text": "Uncontrolled data used in path expression"},
+                "defaultConfiguration": {"enabled": true, "level": "error"},
+                "properties": {"tags": ["security", "external/cwe/cwe-022", "external/cwe/cwe-023"],
+                               "precision": "high", "security-severity": "7.5", "kind": "path-problem"}
+              },
+              {
+                "id": "js/missing-rate-limiting",
+                "name": "js/missing-rate-limiting",
+                "shortDescription": {"text": "Missing rate limiting"},
+                "defaultConfiguration": {"enabled": true, "level": "warning"},
+                "properties": {"tags": ["security", "external/cwe/cwe-770"], "precision": "medium",
+                               "security-severity": "7.5", "kind": "problem"}
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ruleId": "js/sql-injection",
+          "rule": {"id": "js/sql-injection", "index": 0, "toolComponent": {"index": 0}},
+          "message": {"text": "This query string depends on a [user-provided value](1)."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/orders.js", "uriBaseId": "%SRCROOT%"},
+                                              "region": {"startLine": 5, "startColumn": 33, "endColumn": 76}}}],
+          "codeFlows": [{"threadFlows": [{"locations": [
+            {"location": {"physicalLocation": {"artifactLocation": {"uri": "src/orders.js"}, "region": {"startLine": 4}}}},
+            {"location": {"physicalLocation": {"artifactLocation": {"uri": "src/orders.js"}, "region": {"startLine": 5}}}}
+          ]}]}]
+        },
+        {
+          "ruleId": "js/path-injection",
+          "rule": {"id": "js/path-injection", "index": 1, "toolComponent": {"index": 0}},
+          "message": {"text": "This path depends on a [user-provided value](1)."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/orders.js", "uriBaseId": "%SRCROOT%"},
+                                              "region": {"startLine": 11, "startColumn": 16, "endColumn": 41}}}]
+        },
+        {
+          "ruleId": "js/missing-rate-limiting",
+          "rule": {"id": "js/missing-rate-limiting", "index": 2, "toolComponent": {"index": 0}},
+          "message": {"text": "This route handler performs a database access, but is not rate-limited."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/orders.js"},
+                                              "region": {"startLine": 3, "endLine": 7}}}]
+        }
+      ]
+    }
+  ]
+}

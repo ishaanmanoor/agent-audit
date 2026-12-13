@@ -108,5 +108,6 @@ jobs:
             app/.security-audit/security-report.md
             app/.security-audit/findings.json
             app/.security-audit/findings.sarif
+            app/.security-audit/sbom.cdx.json
             app/.security-audit/tools.json
             app/.security-audit/entry-points.json

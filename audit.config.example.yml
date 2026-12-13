@@ -18,6 +18,12 @@ scanners:
   # Semgrep registry rulesets to run alongside the pack rules. Set [] for offline.
   semgrep_registry: [p/default]
   gitleaks_history: true     # scan git history, not only the working tree
+  # CodeQL runs when the codeql CLI is installed. JavaScript/TypeScript, Python and Ruby need no
+  # build; compiled languages are skipped unless you give a build command. Set false to turn it off.
+  codeql:
+    enabled: true
+    timeout_minutes: 20      # per database build and per analysis
+    # build: {go: "go build ./...", java-kotlin: "mvn -q -DskipTests package"}
 
 # Accepted risks. A finding with one of these fingerprints moves to the report's Accepted
 # risks section and its issue is closed as accepted. reason is required; owner and expires
