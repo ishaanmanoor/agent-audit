@@ -1,0 +1,74 @@
+rules:
+  - id: oidc-id-token-decoded-not-verified
+    message: >-
+      An ID or access token is decoded without checking its signature, so anyone can mint one with
+      any subject and issuer. Verify it against the provider's JWKS (jose jwtVerify, openid-client
+      callback) instead.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-347"]
+      agent_audit: {rule_id: oauth-oidc.token.unverified, area: auth, severity: critical, confidence: likely, pack: oauth-oidc}
+    pattern-either:
+      - pattern: (...).decodeJwt($TOKEN)
+      - pattern: decodeJwt($TOKEN)
+      - pattern: jwtDecode($TOKEN)
+      - pattern: '(...).decode($TOKEN, {..., complete: $C, ...})'
+      - pattern: jsonwebtoken.decode($TOKEN, ...)
+      - pattern: jsonwebtoken.decode($TOKEN)
+
+  - id: oidc-jwt-verify-no-audience
+    message: >-
+      The token is verified without an audience, so a token the same provider issued to a different
+      client is accepted here (token substitution). Pass audience: <this client's id or API identifier>.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-287"]
+      agent_audit: {rule_id: oauth-oidc.token.audience, area: auth, severity: high, confidence: likely, pack: oauth-oidc}
+    patterns:
+      - pattern-either:
+          - pattern: 'jwtVerify($TOKEN, $KEY, {...})'
+          - pattern: jwtVerify($TOKEN, $KEY)
+      - pattern-not: 'jwtVerify($TOKEN, $KEY, {..., audience: $A, ...})'
+
+  - id: oauth-redirect-uri-from-request
+    message: >-
+      The OAuth redirect_uri comes from the request, so an attacker can send the authorization code
+      to a host they control. Use a fixed, registered redirect URI.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-601"]
+      agent_audit: {rule_id: oauth-oidc.redirect-uri, area: auth, severity: high, confidence: likely, pack: oauth-oidc}
+    pattern-either:
+      - pattern: '$C.authorizationUrl({..., redirect_uri: <... $REQ.query ...>, ...})'
+      - pattern: '$C.authorizationUrl({..., redirect_uri: <... $REQ.body ...>, ...})'
+      - pattern: '$C.authorizationUrl({..., redirect_uri: <... $REQ.params ...>, ...})'
+
+  - id: openid-client-callback-without-checks
+    message: >-
+      openid-client callback() is called without the expected state, nonce or code_verifier, so the
+      library cannot detect a forged or swapped authorization response (login CSRF, code injection).
+      Store them in the session at sign-in and pass them here.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-352"]
+      agent_audit: {rule_id: oauth-oidc.state, area: auth, severity: high, confidence: likely, pack: oauth-oidc}
+    patterns:
+      - pattern: $C.callback($URI, $PARAMS)
+      - pattern-inside: |
+          $P = $C.callbackParams(...);
+          ...
+
+  - id: passport-oauth-state-disabled
+    message: >-
+      The OAuth strategy runs with state: false, so the callback accepts an authorization response
+      started by someone else (login CSRF, account linking to the attacker's identity).
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-352"]
+      agent_audit: {rule_id: oauth-oidc.state, area: auth, severity: medium, confidence: likely, pack: oauth-oidc}
+    pattern: 'new $STRATEGY({..., state: false, ...}, ...)'
