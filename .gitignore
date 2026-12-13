@@ -20,3 +20,5 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+# Fixtures plant committed env files on purpose; their values are fake.
+!tests/fixtures/**/.env.*

@@ -1,0 +1,26 @@
+{
+  "fixture": "hosted-backends-app",
+  "packs": ["core", "hosted-backends"],
+  "must_find": [
+    {"id": "appwrite-any-writer", "path": "appwrite/client/invoicePermissions.ts", "lines": [5, 5], "area": ["access-control"], "min_severity": "critical"},
+    {"id": "appwrite-server-key-in-client", "path": "appwrite/client/analytics.ts", "lines": [1, 1], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "pocketbase-empty-list-rule", "path": "pocketbase/pb_schema.json", "lines": [5, 5], "area": ["access-control"], "min_severity": "critical"},
+    {"id": "pocketbase-admin-password-in-repo", "path": "pocketbase/server/adminSettings.ts", "lines": [1, 1], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "convex-public-mutation-without-auth", "path": "convex/mutations/updateInvoice.ts", "lines": [6, 7], "area": ["access-control"], "min_severity": "high", "semgrep": false},
+    {"id": "convex-query-without-owner-filter", "path": "convex/queries/listInvoices.ts", "lines": [5, 5], "area": ["access-control"], "min_severity": "high", "semgrep": false},
+    {"id": "neon-uri-in-client-bundle", "path": "neon/client/reportData.ts", "lines": [3, 3], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "planetscale-uri-in-client-bundle", "path": "planetscale/client/storeData.ts", "lines": [1, 1], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "planetscale-uri-in-committed-env", "path": "planetscale/.env.production", "lines": [1, 1], "area": ["secrets"], "min_severity": "critical"}
+  ],
+  "must_not_flag": [
+    {"id": "appwrite-user-write-permission", "path": "appwrite/client/profilePermissions.ts", "lines": [3, 7]},
+    {"id": "appwrite-public-client-settings", "path": "appwrite/client/metrics.ts", "lines": [1, 3]},
+    {"id": "pocketbase-owner-rules", "path": "pocketbase/pb_migrations/1720000000_customer_rules.js", "lines": [1, 8]},
+    {"id": "pocketbase-admin-settings-from-env", "path": "pocketbase/server/adminSettingsFromEnv.ts", "lines": [1, 2]},
+    {"id": "convex-authenticated-owner-mutation", "path": "convex/mutations/updateMyInvoice.ts", "lines": [4, 13]},
+    {"id": "convex-owner-query", "path": "convex/queries/myInvoices.ts", "lines": [3, 11]},
+    {"id": "neon-server-uri-from-env", "path": "neon/server/reportData.ts", "lines": [3, 3]},
+    {"id": "planetscale-server-uri-from-env", "path": "planetscale/server/storeData.ts", "lines": [1, 1]},
+    {"id": "deployment-database-url-placeholder", "path": "planetscale/.env.example", "lines": [1, 1]}
+  ]
+}
