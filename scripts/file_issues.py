@@ -146,7 +146,7 @@ def norm(text):
     return (text or "").replace("\r\n", "\n").strip()
 
 
-def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories, accepted=None):
+def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories, accepted=None, fix_checks=None):
     public = visibility == "public"
     to_advisory = public and gh_cfg.get("public_issues_for_high") is not True
     close_fixed = gh_cfg.get("close_fixed", True) is not False
@@ -195,9 +195,14 @@ def plan_actions(findings, repo, visibility, gh_cfg, issues, advisories, accepte
     if close_fixed:
         for fp, iss in sorted(by_fp.items(), key=lambda kv: kv[1]["number"]):
             if fp not in current and iss["state"].lower() == "open":
+                check = (fix_checks or {}).get(fp)
+                if check in ("partially-fixed", "moved"):
+                    continue  # the fix review found the bug is not gone; leave the issue open
                 a = {"action": "close-issue", "number": iss["number"], "fingerprint": fp, "title": iss["title"]}
                 if fp in (accepted or {}):
                     a["accepted"] = True
+                elif check == "fixed":
+                    a["verified"] = True
                 actions.append(a)
 
     prior = rollup_items(rollup["body"]) if rollup else {}
@@ -238,7 +243,8 @@ def plan_id(repo, actions, rollup):
 def describe(a):
     kind = a["action"]
     ref = "#%s " % a["number"] if "number" in a else ""
-    extra = " (%d items)" % a["count"] if "count" in a else (" (accepted risk)" if a.get("accepted") else "")
+    extra = " (%d items)" % a["count"] if "count" in a else (" (accepted risk)" if a.get("accepted") else
+                                                             " (fix verified)" if a.get("verified") else "")
     return "%-16s %s%s%s" % (kind, ref, a.get("title", ROLLUP_TITLE), extra)
 
 
@@ -269,8 +275,11 @@ def apply(gh, repo, actions, rollup):
                 url = "#%s" % a["number"]
             elif kind == "close-issue":
                 # the accepted-risk reason stays in the config and the local report, never in the tracker
+                # fix-check reasons stay local too: they describe the code around a security bug
                 gh.comment(repo, a["number"], "Closed as an accepted risk. agent-audit reopens it when the exception "
                                               "expires or is removed." if a.get("accepted") else
+                           "agent-audit no longer finds this, and a review of the change confirmed the fix addresses "
+                           "the root cause. Closing; reopen if that's wrong." if a.get("verified") else
                            "agent-audit no longer finds this. Closing; reopen if that's wrong.")
                 gh.set_state(repo, a["number"], "close")
                 url = "#%s" % a["number"]
@@ -322,7 +331,8 @@ def main(argv=None, gh=None):
         sys.exit("%s\nCheck 'gh auth status' and pass --repo owner/name if needed." % e)
     advisories = gh.advisories(repo)
     accepted = {a["fingerprint"]: a["reason"].split(":", 1)[-1].strip() for a in data.get("accepted") or []}
-    actions, rollup, to_advisory = plan_actions(findings, repo, visibility, cfg, issues, advisories, accepted)
+    fix_checks = {x["fingerprint"]: x.get("check") for x in (data.get("changes") or {}).get("fixed") or []}
+    actions, rollup, to_advisory = plan_actions(findings, repo, visibility, cfg, issues, advisories, accepted, fix_checks)
     attach_content(actions, findings, repo)
     pid = plan_id(repo, actions, rollup)  # covers every body that will be published
     write_json(os.path.join(out_dir(project), "issues-plan.json"),

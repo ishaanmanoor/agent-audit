@@ -5,7 +5,9 @@ Usage: python triage.py [project_dir] [--strict]
 Reads every .security-audit/candidates/*.json (each a JSON array of findings) and the
 optional .security-audit/verdicts.json (agent review of earlier triage output:
 [{"fingerprint": "...", "verdict": "false-positive|confirmed|adjust", "severity": "...",
-"confidence": "...", "reason": "..."}]). Writes .security-audit/findings.json.
+"confidence": "...", "reason": "..."}], plus fixed|partially-fixed|moved for findings of the
+previous run that are gone). Writes .security-audit/findings.json, with a `changes` block
+comparing it to .security-audit/previous/findings.json when a previous run is archived.
 Config `suppress` entries (fingerprint, reason, optional owner and expires: YYYY-MM-DD) move
 matching findings to an accepted-risks list until they expire.
 """
@@ -174,7 +176,8 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
             aliases[id(target)] |= aliases[id(dup)]
             kept.remove(dup)
 
-    verdict_by_fp = {v["fingerprint"]: v for v in verdicts if v.get("verdict") not in ("false-positive", "duplicate")}
+    verdict_by_fp = {v["fingerprint"]: v for v in verdicts
+                     if v.get("verdict") not in ("false-positive", "duplicate") + FIX_VERDICTS}
     for f in kept:
         v = next((verdict_by_fp[a] for a in sorted(aliases[id(f)]) if a in verdict_by_fp), None)
         if not v:
@@ -259,6 +262,38 @@ def check_suppressions(suppress, today=None):
     return rules, bad
 
 
+FIX_VERDICTS = ("fixed", "partially-fixed", "moved")
+
+
+def compare(previous, final, seen, verdicts):
+    """Label this run against the archived previous run, by fingerprint.
+
+    new: reported now, not before. persisting: reported both times. fixed: reported before and found by
+    nothing this run (a fingerprint that is now merged, dropped or accepted is not counted as fixed).
+    Each fixed entry carries the agent's fix check from verdicts.json, if any. None without a previous run."""
+    if not isinstance(previous, dict):
+        return None
+    prev = {f["fingerprint"]: f for f in previous.get("findings") or [] if f.get("fingerprint")}
+    checks = {v["fingerprint"]: v for v in verdicts or []
+              if isinstance(v, dict) and v.get("verdict") in FIX_VERDICTS and v.get("fingerprint")}
+    fixed = []
+    for fp, f in prev.items():
+        if fp in seen:
+            continue
+        loc = (f.get("locations") or [{}])[0]
+        entry = {"fingerprint": fp, "previous_id": f.get("id"), "rule_id": f.get("rule_id"), "title": f.get("title"),
+                 "severity": f.get("severity"), "path": loc.get("path"), "line": loc.get("start_line"),
+                 "check": None}
+        if fp in checks:
+            entry["check"] = checks[fp]["verdict"]
+            entry["reason"] = redact(str(checks[fp].get("reason") or ""))
+        fixed.append(entry)
+    return {"previous_generated_at": previous.get("generated_at"),
+            "new": [f["fingerprint"] for f in final if f["fingerprint"] not in prev],
+            "persisting": [f["fingerprint"] for f in final if f["fingerprint"] in prev],
+            "fixed": fixed}
+
+
 def _drop(f, reason):
     loc = f["locations"][0]
     return {"fingerprint": f["fingerprint"], "rule_id": f["rule_id"], "title": f["title"],
@@ -307,6 +342,10 @@ def main():
         "suppressions": sup,
         "dropped": dropped,
     }
+    changes = compare(read_json(os.path.join(od, "previous", "findings.json"), None), final,
+                      {f["fingerprint"] for f in candidates}, verdicts)
+    if changes is not None:
+        out["changes"] = changes
     write_json(os.path.join(od, "findings.json"), out)
 
     print("%d findings (%d accepted risks, %d dropped, %d invalid candidates)" % (
@@ -316,6 +355,13 @@ def main():
             eprint("SUPPRESSION %s #%d %s: %s" % (s["status"].upper(), s["index"], s.get("fingerprint", ""),
                                                   s.get("problem") or ("expired %s" % s["expires"] if s["status"] == "expired"
                                                                        else "matches no finding; fixed, or the code changed")))
+    if changes is not None:
+        print("Since the previous run: %d new, %d still present, %d no longer found" % (
+            len(changes["new"]), len(changes["persisting"]), len(changes["fixed"])))
+        for x in changes["fixed"]:
+            if not x["check"]:
+                print("FIX CHECK needed: %s %s %s  [%s%s]" % (x["fingerprint"], x["severity"], (x["title"] or "")[:60],
+                                                              x["path"], ":%s" % x["line"] if x.get("line") else ""))
     for f in final:
         loc = f["locations"][0]
         print("  %s %-8s %-9s %s  [%s%s]" % (f["id"], f["severity"], f["confidence"], f["title"][:70],

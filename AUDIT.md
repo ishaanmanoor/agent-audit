@@ -333,6 +333,34 @@ report's Accepted risks section. Triage prints a SUPPRESSION line for any entry 
 expired, matches no finding, or has no reason. Mention those to the user; never add or extend
 a suppression yourself. Accepting a risk is the owner's decision.
 
+### Fix review
+
+When a previous run is archived in `.security-audit/previous/`, triage compares the two and
+prints a `FIX CHECK needed` line for each finding that nothing reports any more. Disappearing
+is not proof of a fix. For each one:
+
+- Open the old location and what replaced it (`git log -p -- <path>` shows the change). Confirm
+  the fix closes the root cause the finding described, not just the reported line: the guard
+  covers every route into the code, and validation sits where the input enters.
+- Re-run the variant search for the same pattern (Phase 3, step 5). A copy of the bug elsewhere
+  means the fix is partial.
+- Check whether the code moved: the same bug in a renamed file or function is still the bug.
+
+Record the result in `verdicts.json` against the previous finding's fingerprint, then re-run
+triage:
+
+```json
+[
+  {"fingerprint": "7a1c0e93b2d84f56", "verdict": "fixed", "reason": "ownership check added in loadInvoice, which every route uses"},
+  {"fingerprint": "2e9f4b7d0c1a8653", "verdict": "partially-fixed", "reason": "export route fixed; the same query is still built from input in reports.js:41"},
+  {"fingerprint": "c4d2a1f09e7b3815", "verdict": "moved", "reason": "handler renamed to src/api/orders.js, reported again as AA-003"}
+]
+```
+
+A partially fixed or moved bug must also be reported as a current finding at its current
+location. `file_issues.py` closes an issue only for findings that are gone, and never for one
+marked `partially-fixed` or `moved`.
+
 Read the ranked list once more. If a finding would embarrass you in front of the project
 owner (wrong, trivial or duplicated), fix it with a verdict and re-run.
 

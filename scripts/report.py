@@ -94,6 +94,37 @@ def coverage_section(inv):
     return out
 
 
+FIX_CHECK = {"fixed": "verified fixed", "partially-fixed": "partially fixed", "moved": "moved, see findings",
+             None: "not checked"}
+
+
+def changes_section(changes, fs):
+    """Compare with the previous run: what is new, what is still there, what disappeared and how it was checked."""
+    if not changes:
+        return []
+    ids = {f["fingerprint"]: f["id"] for f in fs}
+    fixed = changes.get("fixed") or []
+    out = ["## Changes since last run", "",
+           "Compared with the run from %s: %d new, %d still present, %d no longer found." % (
+               changes.get("previous_generated_at") or "?", len(changes.get("new") or []),
+               len(changes.get("persisting") or []), len(fixed)), ""]
+    new = [ids[fp] for fp in changes.get("new") or [] if fp in ids]
+    if new:
+        out += ["New: " + ", ".join("[%s](#%s)" % (i, i.lower()) for i in new), ""]
+    if fixed:
+        out += ["| Previous ID | Severity | Title | Location | Fix check | Notes |", "|---|---|---|---|---|---|"]
+        for x in fixed:
+            out.append("| %s | %s | %s | `%s%s` | %s | %s |" % (
+                x.get("previous_id") or "-", x.get("severity") or "?", esc(x.get("title") or ""), x.get("path") or "?",
+                ":%s" % x["line"] if x.get("line") else "", FIX_CHECK.get(x.get("check"), x.get("check")),
+                esc(x.get("reason") or "-")))
+        out.append("")
+        if any(not x.get("check") for x in fixed):
+            out += ["A finding that is no longer found is not proof of a fix: the code may have moved or the check "
+                    "may have missed it this time. Entries marked not checked still need review.", ""]
+    return out
+
+
 def standards_line(f):
     """'OWASP A03:2021; API8:2023; CWE Top 25 #2' for a finding, or '' when its CWEs map to nothing."""
     found = standards.lookup(f.get("cwe"))
@@ -164,6 +195,8 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
         out.append("")
         out.append("**%d suppression entries need attention** (see Accepted risks)." % len(stale))
     out.append("")
+
+    out += changes_section(findings_doc.get("changes"), fs)
 
     if recon:
         out += ["## Stack", ""]
