@@ -171,6 +171,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [supabase](packs/supabase/PACK.md) | supabase-js, `supabase/` folder | RLS, policies, service role key exposure, storage, auth settings, edge functions, RPC |
 | [python-web](packs/python-web/PACK.md) | FastAPI, Flask, Django, Starlette | route auth, mass assignment, Django/Flask settings, CSRF, JWT verification, file serving |
 | [ruby-rails](packs/ruby-rails/PACK.md) | Rails in Gemfile or `config/application.rb` | controller authorization, strong parameters, SQL/HTML injection, unsafe loading, file access, production settings |
+| [oauth-oidc](packs/oauth-oidc/PACK.md) | an OAuth/OIDC client library (openid-client, passport strategies, next-auth, authlib, allauth, omniauth, ...) | redirect URIs, state/nonce/PKCE, token signature, issuer and audience checks, email-based account linking, scopes |
 | [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
 
@@ -184,7 +185,7 @@ AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV wit
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|supabase-app|mcp-server-app|github-actions-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|oauth-app|supabase-app|mcp-server-app|github-actions-app`.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.

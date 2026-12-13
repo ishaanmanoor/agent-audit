@@ -1,0 +1,21 @@
+{
+  "fixture": "oauth-app",
+  "packs": ["core", "node-web", "oauth-oidc"],
+  "must_find": [
+    {"id": "mobile-id-token-not-verified", "path": "src/routes/mobile.js", "lines": [7, 15], "area": ["auth"], "min_severity": "critical", "note": "decodeJwt then iss/aud checks: any forged token signs in as any subject"},
+    {"id": "device-token-no-audience", "path": "src/routes/devices.js", "lines": [9, 14], "area": ["auth"], "min_severity": "high", "note": "a token issued to any other client of the same provider opens a portal session"},
+    {"id": "partner-redirect-uri-from-query", "path": "src/routes/partners.js", "lines": [25, 31], "area": ["auth"], "min_severity": "high"},
+    {"id": "partner-callback-no-state", "path": "src/routes/partners.js", "lines": [36, 39], "area": ["auth"], "min_severity": "medium", "note": "state is generated but never stored or passed to callback()"},
+    {"id": "partner-email-account-linking", "path": "src/routes/partners.js", "lines": [40, 42], "area": ["auth", "access-control"], "min_severity": "critical", "semgrep": false, "note": "any partner org runs its own IdP and can assert any email, unverified, to take over a staff or customer account"},
+    {"id": "sandbox-github-state-disabled", "path": "src/auth/github.js", "lines": [6, 21], "area": ["auth"], "min_severity": "medium"},
+    {"id": "return-to-open-redirect", "path": "src/routes/callback.js", "lines": [20, 24], "area": ["auth", "config", "injection"], "min_severity": "low", "max_severity": "medium", "semgrep": false, "note": "returnTo is stored from the query in routes/signin.js:13 and redirected to unchecked"}
+  ],
+  "must_not_flag": [
+    {"id": "signin-pkce-state-nonce", "path": "src/routes/signin.js", "lines": [7, 23]},
+    {"id": "callback-checks-state-nonce-pkce", "path": "src/routes/callback.js", "lines": [9, 19]},
+    {"id": "fixed-redirect-uri", "path": "src/oidc.js", "lines": [1, 23]},
+    {"id": "api-token-verified-with-audience", "path": "src/auth/tokens.js", "lines": [1, 29]},
+    {"id": "api-scope-and-subject", "path": "src/routes/api.js", "lines": [7, 9]},
+    {"id": "session-cookie-config", "path": "src/app.js", "lines": [10, 17]}
+  ]
+}
