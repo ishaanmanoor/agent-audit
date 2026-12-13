@@ -1,0 +1,15 @@
+name: ai-maintain
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: Update outdated dependencies, run the tests and land the change.
+          claude_args: --allowedTools "Bash(npm *),Bash(gh pr merge:*),Bash(git push:*)"
