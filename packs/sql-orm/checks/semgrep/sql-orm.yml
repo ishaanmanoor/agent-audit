@@ -1,0 +1,78 @@
+rules:
+  - id: sql-orm-python-formatted-text
+    message: SQLAlchemy text is built with an f-string. Bind values instead of formatting SQL.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: sql-orm.python.formatted-text
+        area: injection
+        severity: high
+        confidence: likely
+        pack: sql-orm
+    pattern-regex: "text\\s*\\(\\s*f[\"'][^\"']*\\{"
+
+  - id: sql-orm-request-body-update
+    message: An ORM update receives the complete request body. Build the update from an explicit field allowlist.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: sql-orm.mass-assignment
+        area: access-control
+        severity: high
+        confidence: likely
+        pack: sql-orm
+    pattern-regex: '(?:data|values)\s*:\s*req\.body\b'
+
+  - id: sql-orm-policy-using-true
+    message: A PostgreSQL row policy has an unconditional USING expression.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: sql-orm.migration.permissive-policy
+        area: access-control
+        severity: high
+        confidence: likely
+        pack: sql-orm
+    pattern-regex: '(?is)\bcreate\s+policy\b[^;]*\busing\s*\(\s*true\s*\)'
+
+  - id: sql-orm-grant-all
+    message: A PostgreSQL migration grants all privileges to a broad or runtime role.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: sql-orm.migration.grant-all
+        area: access-control
+        severity: critical
+        confidence: likely
+        pack: sql-orm
+    pattern-regex: '(?i)\bgrant\s+all(?:\s+privileges)?\s+on\b[^;]*\bto\s+(?:public|app_runtime)\b'
+
+  - id: sql-orm-connection-credentials
+    message: A database connection URI contains a username and password in source.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: sql-orm.connection.hardcoded-credentials
+        area: secrets
+        severity: critical
+        confidence: likely
+        pack: sql-orm
+    pattern-regex: '(?i)(?:postgres(?:ql)?|mysql|mariadb|libsql)://[^:/@\s]+:[^@/\s]+@[^/\s]+'
+
+  - id: sql-orm-connection-tls-disabled
+    message: PostgreSQL TLS is disabled for this connection.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: sql-orm.connection.tls-disabled
+        area: config
+        severity: high
+        confidence: likely
+        pack: sql-orm
+    pattern-regex: '(?i)\bsslmode\s*=\s*disable\b'
