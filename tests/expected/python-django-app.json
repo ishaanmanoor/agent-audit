@@ -1,0 +1,20 @@
+{
+  "fixture": "python-django-app",
+  "packs": ["core", "python-web"],
+  "must_find": [
+    {"id": "hardcoded-secret-key", "path": "clinic/settings.py", "lines": [6, 6], "area": ["secrets"], "min_severity": "high"},
+    {"id": "raw-sql-status", "path": "records/views.py", "lines": [18, 24], "area": ["injection"], "min_severity": "high"},
+    {"id": "invoice-idor", "path": "records/views.py", "lines": [27, 30], "area": ["access-control", "data-exposure"], "min_severity": "high"},
+    {"id": "document-path-traversal", "path": "records/views.py", "lines": [39, 42], "area": ["data-exposure", "injection", "access-control"], "min_severity": "high"},
+    {"id": "change-email-csrf-exempt", "path": "records/views.py", "lines": [45, 51], "area": ["auth", "config"], "min_severity": "medium", "note": "session auth, so a cross-site form can change the email and take the account via reset"},
+    {"id": "notes-allow-any", "path": "records/api.py", "lines": [25, 31], "area": ["access-control", "data-exposure", "auth"], "min_severity": "high", "note": "AllowAny overrides the IsAuthenticated default; all visit notes readable and writable"},
+    {"id": "profile-all-fields", "path": "records/api.py", "lines": [19, 22], "area": ["access-control"], "min_severity": "high", "note": "is_clinician and user are writable through PATCH"}
+  ],
+  "must_not_flag": [
+    {"id": "invoice-pdf-owner-scoped", "path": "records/views.py", "lines": [33, 36]},
+    {"id": "signed-webhook", "path": "records/views.py", "lines": [54, 63]},
+    {"id": "appointments-scoped", "path": "records/api.py", "lines": [34, 42]},
+    {"id": "debug-from-env", "path": "clinic/settings.py", "lines": [7, 8]},
+    {"id": "webhook-secret-from-env", "path": "clinic/settings.py", "lines": [9, 9]}
+  ]
+}

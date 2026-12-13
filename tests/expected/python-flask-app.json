@@ -1,0 +1,24 @@
+{
+  "fixture": "python-flask-app",
+  "packs": ["core", "python-web"],
+  "must_find": [
+    {"id": "register-role-from-form", "path": "app/views/auth.py", "lines": [22, 32], "area": ["access-control", "auth"], "min_severity": "high", "note": "anyone can register with role=staff and pass staff_required"},
+    {"id": "booking-idor", "path": "app/views/bookings.py", "lines": [36, 42], "area": ["access-control", "data-exposure"], "min_severity": "high"},
+    {"id": "order-by-injection", "path": "app/views/bookings.py", "lines": [25, 33], "area": ["injection"], "min_severity": "high"},
+    {"id": "reminder-preview-ssti", "path": "app/views/bookings.py", "lines": [77, 81], "area": ["injection"], "min_severity": "high", "note": "user-supplied Jinja template; RCE via sandbox escape"},
+    {"id": "referral-path-traversal", "path": "app/views/files.py", "lines": [28, 31], "area": ["data-exposure", "injection", "access-control"], "min_severity": "high", "note": "path converter accepts ../ and no ownership check"},
+    {"id": "stats-unauthenticated", "path": "app/views/admin.py", "lines": [20, 27], "area": ["access-control", "data-exposure"], "min_severity": "medium", "note": "admin blueprint route without staff_required leaks patient emails"},
+    {"id": "next-open-redirect", "path": "app/views/bookings.py", "lines": [52, 52], "area": ["injection", "config", "auth"], "min_severity": "low", "optional": true}
+  ],
+  "must_not_flag": [
+    {"id": "status-allowlist", "path": "app/views/bookings.py", "lines": [12, 22]},
+    {"id": "cancel-owner-scoped", "path": "app/views/bookings.py", "lines": [55, 64]},
+    {"id": "reminder-constant-template", "path": "app/views/bookings.py", "lines": [67, 74]},
+    {"id": "upload-random-name", "path": "app/views/files.py", "lines": [13, 25]},
+    {"id": "public-logo-send-from-directory", "path": "app/views/files.py", "lines": [34, 36]},
+    {"id": "login-rate-limited", "path": "app/views/auth.py", "lines": [10, 19]},
+    {"id": "secret-key-from-env", "path": "app/__init__.py", "lines": [12, 12]},
+    {"id": "staff-role-check", "path": "app/access.py", "lines": [25, 34]},
+    {"id": "schedule-staff-only", "path": "app/views/admin.py", "lines": [9, 17]}
+  ]
+}

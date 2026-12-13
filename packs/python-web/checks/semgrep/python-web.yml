@@ -46,10 +46,18 @@ rules:
     metadata:
       cwe: ["CWE-352"]
       agent_audit: {rule_id: python-web.csrf, area: auth, severity: medium, confidence: suspected, pack: python-web}
-    pattern: |
-      @csrf_exempt
-      def $F(...):
-        ...
+    patterns:
+      - pattern: |
+          @csrf_exempt
+          def $F(...):
+            ...
+      # webhooks that verify a signature don't rely on the CSRF cookie
+      - pattern-not: |
+          @csrf_exempt
+          def $F(...):
+            ...
+            <... hmac.compare_digest(...) ...>
+            ...
 
   - id: jwt-signature-not-verified
     message: JWT decoded without verifying its signature. Anyone can mint a token with any claims.
