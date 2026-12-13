@@ -29,17 +29,29 @@ def write(d, name, src):
 
 
 class RouteInventoryTest(unittest.TestCase):
-    def test_fixture_scripts_find_their_share(self):
+    def score(self, fixture):
         import eval_fixture
         import triage
         with tempfile.TemporaryDirectory() as d:
             proj = os.path.join(d, "app")
-            shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "python-web-app"), proj)
+            shutil.copytree(os.path.join(ROOT, "tests", "fixtures", fixture), proj)
             final, _ = triage.triage(proj, run(proj), [], [])
-        with open(os.path.join(ROOT, "tests", "expected", "python-web-app.json"), encoding="utf-8") as fh:
-            res = eval_fixture.evaluate(final, json.load(fh))
+        with open(os.path.join(ROOT, "tests", "expected", fixture + ".json"), encoding="utf-8") as fh:
+            return eval_fixture.evaluate(final, json.load(fh))
+
+    def test_fixture_scripts_find_their_share(self):
+        res = self.score("python-web-app")
         self.assertEqual({f["id"] for f in res["found"]}, {"summary-no-auth", "mass-assignment-role", "login-no-rate-limit"})
         self.assertEqual(res["decoys_flagged"], [])
+
+    def test_flask_fixture(self):
+        res = self.score("python-flask-app")
+        self.assertEqual({f["id"] for f in res["found"]}, {"stats-unauthenticated"})
+        self.assertEqual(res["decoys_flagged"], [])  # rate-limited login, /public/ logo route
+
+    def test_django_fixture_has_no_script_decoys(self):
+        # route_inventory reads FastAPI/Flask decorators; Django coverage comes from Semgrep and the agent
+        self.assertEqual(self.score("python-django-app")["decoys_flagged"], [])
 
     def test_flask_decorators(self):
         with tempfile.TemporaryDirectory() as d:

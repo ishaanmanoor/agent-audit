@@ -65,6 +65,10 @@ End-to-end runs (fixture copied to a temp dir, agent headless, scored by eval_fi
 | Claude Code, python-web-app | 11/11, 0 of 14 decoys | | |
 | Gemini CLI | not run: needs interactive OAuth login on this machine | - | - |
 
+Scanner layer only (recon, scan, triage; no agent), 2026-12-12: python-flask-app 2/6 required,
+0 of 9 decoys; python-django-app 3/7 required, 0 of 5 decoys. The rest (IDOR, role mass assignment,
+SSTI, path traversal, DRF permissions) is left to agent review. Agent runs are not recorded yet.
+
 Optional answer-key items are judgment calls where reporting or dismissing are both
 defensible (bearer-auth CORS, local `supabase/config.toml` auth settings).
 

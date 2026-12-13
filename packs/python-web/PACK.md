@@ -72,7 +72,7 @@ Use `routes.json` as your entry-point checklist in phase 3.
 
 ### python-web.csrf
 - **Area:** auth
-- **Severity guide:** medium to high for state-changing views with `@csrf_exempt` (Django) or `WTF_CSRF_ENABLED = False` that use cookie sessions.
+- **Not a finding when:** the endpoint authenticates with a bearer header only, or it is a webhook that verifies an HMAC signature (`hmac.compare_digest`) before acting; the Semgrep rule skips those.
 - **Not a finding when:** the endpoint authenticates with a bearer header only.
 
 ### python-web.jwt.unverified
