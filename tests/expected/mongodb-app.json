@@ -1,0 +1,26 @@
+{
+  "fixture": "mongodb-app",
+  "packs": ["core", "mongodb"],
+  "must_find": [
+    {"id": "request-object-as-filter", "path": "src/db/customerSearch.ts", "lines": [4, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "request-value-in-where", "path": "src/db/customerExpression.ts", "lines": [4, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "request-regex-pattern", "path": "src/db/nameSearch.ts", "lines": [4, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "member-update-from-body", "path": "src/routes/updateMember.ts", "lines": [4, 4], "area": ["access-control"], "min_severity": "high"},
+    {"id": "mongoose-query-sanitization-off", "path": "src/db/queryOptions.ts", "lines": [3, 3], "area": ["config"], "min_severity": "high"},
+    {"id": "mongodb-credentials-in-source", "path": "src/db/connectionUri.ts", "lines": [1, 1], "area": ["secrets"], "min_severity": "critical"},
+    {"id": "mongodb-tls-disabled", "path": "src/db/mongoOptions.ts", "lines": [3, 3], "area": ["config"], "min_severity": "high"},
+    {"id": "account-document-exposure", "path": "src/routes/accountDetails.ts", "lines": [4, 5], "area": ["data-exposure"], "min_severity": "high", "semgrep": false},
+    {"id": "invoice-lookup-without-tenant", "path": "src/routes/invoiceById.ts", "lines": [4, 4], "area": ["access-control"], "min_severity": "high", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "schema-validated-filter", "path": "src/db/customerSearchParsed.ts", "lines": [5, 6]},
+    {"id": "static-customer-filter", "path": "src/db/customerStatus.ts", "lines": [3, 5]},
+    {"id": "escaped-regex-input", "path": "src/db/nameSearchEscaped.ts", "lines": [4, 6]},
+    {"id": "member-update-fields", "path": "src/routes/updateMemberContact.ts", "lines": [3, 7]},
+    {"id": "mongoose-query-sanitization-on", "path": "src/db/queryOptionsDefault.ts", "lines": [3, 3]},
+    {"id": "mongodb-uri-from-environment", "path": "src/db/connectionFromEnv.ts", "lines": [1, 1]},
+    {"id": "mongodb-tls-verified", "path": "src/db/mongoClient.ts", "lines": [1, 5]},
+    {"id": "account-summary-projection", "path": "src/routes/accountSummary.ts", "lines": [3, 5]},
+    {"id": "invoice-owner-filter", "path": "src/routes/tenantInvoice.ts", "lines": [3, 5]}
+  ]
+}
