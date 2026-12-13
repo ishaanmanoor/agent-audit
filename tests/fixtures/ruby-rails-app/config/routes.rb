@@ -1,14 +1,14 @@
 Rails.application.routes.draw do
   resources :invoices, only: [:show]
-  get "/safe/invoices/:id", to: "invoices#safe_show"
+  get "/invoices/:id/receipt", to: "invoices#receipt"
   patch "/profiles/:id", to: "profiles#update"
-  patch "/safe/profiles/:id", to: "profiles#safe_update"
+  patch "/profiles/:id/settings", to: "profiles#update_settings"
   get "/invoice-search", to: "invoices#search"
-  get "/safe/invoice-search", to: "invoices#safe_search"
+  get "/invoice-lookup", to: "invoices#lookup"
   get "/notes/preview", to: "notes#preview"
-  get "/safe/notes/preview", to: "notes#safe_preview"
+  get "/notes/rendered", to: "notes#rendered"
   post "/imports", to: "imports#create"
-  post "/safe/imports", to: "imports#safe_create"
+  post "/imports/restore", to: "imports#restore"
   get "/documents/:name", to: "documents#show"
-  get "/safe/documents/:name", to: "documents#safe_show"
+  get "/downloads/:name", to: "documents#download"
 end
