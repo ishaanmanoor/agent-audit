@@ -181,7 +181,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [oauth-oidc](packs/oauth-oidc/PACK.md) | an OAuth/OIDC client library (openid-client, passport strategies, next-auth, authlib, allauth, omniauth, ...) | redirect URIs, state/nonce/PKCE, token signature, issuer and audience checks, email-based account linking, scopes |
 | [browser](packs/browser/PACK.md) | a frontend framework (React, Vue, Svelte, Angular, ...) or `index.html` | DOM XSS sinks and sanitization, `postMessage` origin checks, tokens in web storage, `javascript:` URLs |
 | [infrastructure](packs/infrastructure/PACK.md) | Dockerfile, Compose, Kubernetes manifests, Terraform `.tf` files | container privileges, host access, public exposure, IAM scope, plaintext secrets, retention |
-| [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners |
+| [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners, coding agents on untrusted events |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
 
 Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md](CONTRIBUTING.md).

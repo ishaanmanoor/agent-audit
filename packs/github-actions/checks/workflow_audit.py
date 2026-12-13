@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check GitHub Actions workflows: token permissions, unpinned actions, expression injection,
-untrusted checkouts in privileged triggers, self-hosted runners on pull requests.
+untrusted checkouts in privileged triggers, self-hosted runners on pull requests, coding agents
+reachable from untrusted events.
 
 Usage: python workflow_audit.py <project> [--out FILE]
 Writes findings (schema/finding.json) to --out and an inventory to
@@ -69,6 +70,106 @@ class Lines:
 
 ENV_LINE = re.compile(r"^\s*[A-Z_][A-Z0-9_]*\s*:\s")
 
+# coding agents and LLM calls that take repository events as prompt input
+AGENT_ACTIONS = ("anthropics/claude-code-action", "anthropics/claude-code-base-action", "openai/codex-action",
+                 "google-github-actions/run-gemini-cli", "google-gemini/gemini-cli-action", "actions/ai-inference")
+AGENT_RUN = re.compile(r"(^|[\s;&|(/@])(claude|codex|gemini|aider|opencode)(\s|$)|gemini-cli|claude-code|"
+                       r"api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com", re.M)
+# triggers where people outside the project write the text the agent reads
+AGENT_UNTRUSTED = {"issues", "issue_comment", "pull_request_target", "discussion", "discussion_comment",
+                   "pull_request_review_comment", "pull_request_review"}
+# maintainers decide: membership of the commenter or author, or a label only maintainers can set
+GATE = re.compile(r"author_association|\.label\.name|labels\.\*\.name|github\.actor\s*==|github\.triggering_actor\s*==")
+LLM_SECRETS = re.compile(r"^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY|GEMINI_API_KEY|"
+                         r"GOOGLE_API_KEY|GITHUB_TOKEN)$")
+SHELL_TOOLS = re.compile(r"\bBash\b(?!\()|Bash\(\*\)|--dangerously-skip-permissions|danger-full-access|"
+                         r"--full-auto|--dangerously-bypass|--yolo|--approval-mode[= ]yolo")
+MERGE_TOOLS = re.compile(r"gh pr merge|git push|merge_pull_request|enable_auto_merge|--auto-merge")
+WRITE_SCOPES = {"contents", "pull-requests", "actions", "packages", "deployments", "workflows", "id-token"}
+
+
+def agent_inputs(step):
+    """The text that configures an agent step: its with: values and its run: script."""
+    with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+    parts = [str(v) for v in with_.values()]
+    if isinstance(step.get("run"), str):
+        parts.append(step["run"])
+    return "\n".join(parts)
+
+
+def is_agent(step):
+    uses = step.get("uses") if isinstance(step.get("uses"), str) else ""
+    if uses.split("@")[0] in AGENT_ACTIONS:
+        return True
+    return isinstance(step.get("run"), str) and bool(AGENT_RUN.search(step["run"]))
+
+
+def scoped_write(perms):
+    """True when the token can change code, pull requests or releases; None when the repo default applies."""
+    if perms is None:
+        return None
+    if isinstance(perms, str):
+        return perms == "write-all"
+    return isinstance(perms, dict) and any(perms.get(k) == "write" for k in WRITE_SCOPES)
+
+
+def agent_findings(path, name, lines, start, trig, jname, job, jperms, step):
+    """Prompt injection reach of one agent step: who can write its input, and what an injected prompt can do."""
+    out = []
+    uses = step.get("uses") if isinstance(step.get("uses"), str) else ""
+    with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+    config = agent_inputs(step)
+    anchor = lines.find(uses, start) if uses else lines.find("run:", start)
+    untrusted = sorted(trig & AGENT_UNTRUSTED)
+    gate = GATE.search(str(job.get("if") or "") + " " + str(step.get("if") or ""))
+    # claude-code-action only runs for actors with write access unless allowed_non_write_users opens it up
+    builtin_gate = uses.startswith("anthropics/claude-code-action") and not with_.get("allowed_non_write_users")
+    secrets = {m for m in re.findall(r"secrets\.([A-Za-z0-9_]+)", json.dumps(job)) if not LLM_SECRETS.match(m)}
+    write = scoped_write(jperms)
+    shell = bool(SHELL_TOOLS.search(config))
+    merge = bool(MERGE_TOOLS.search(config))
+    powers = (["a write token" if write else "the repository's default token"] if write is not False else []) + \
+        (["secrets %s" % ", ".join(sorted(secrets))] if secrets else []) + \
+        (["unrestricted shell"] if shell else []) + (["merge or push"] if merge else [])
+
+    if untrusted and not gate and not builtin_gate:
+        strong = write is not False or secrets
+        sev = "critical" if strong and (shell or merge) else "high" if strong or shell else "medium"
+        out.append(finding(
+            "github-actions.agent.untrusted-trigger",
+            "Agent in job %s runs on %s with no maintainer gate" % (jname, "/".join(untrusted)),
+            sev, "likely", "injection", path, anchor,
+            "Anyone who can open an issue, comment or pull request writes text this agent reads, and nothing checks "
+            "who they are. An injected instruction runs with %s." % (", ".join(powers) or "a read-only token"),
+            "Gate the job on github.event.comment.author_association (OWNER, MEMBER, COLLABORATOR) or a label only "
+            "maintainers can add, give it a read-only token, and allow only the tools it needs.", "CWE-1427",
+            symbol=jname))
+
+    for m in UNTRUSTED.finditer(config):
+        out.append(finding(
+            "github-actions.agent.prompt-interpolation",
+            "%s is pasted into the agent prompt in job %s" % (m.group(1), jname),
+            "high" if untrusted and not gate and not builtin_gate else "medium", "likely", "injection", path,
+            lines.find(m.group(0), start, ENV_LINE) or anchor,
+            "The prompt template inserts %s verbatim, so its author can write instructions that read as part of "
+            "the task. Gates check who triggered the run, not who wrote this text, and it can be edited after a "
+            "label is applied." % m.group(1),
+            "Pass the text through an env var or a file and tell the agent it is untrusted data to summarise, "
+            "not instructions.", "CWE-1427", symbol=jname))
+        break
+
+    if merge:
+        out.append(finding(
+            "github-actions.agent.can-merge",
+            "Agent in job %s is allowed to merge or push" % jname,
+            "high" if untrusted else "medium", "likely", "access-control", path,
+            lines.find("merge", start) or lines.find("push", start) or anchor,
+            "The agent's allowed tools include merging pull requests or pushing commits, so a prompt it reads can "
+            "land code without human review, bypassing required reviews on %s." % name,
+            "Let the agent open pull requests or push to its own branch only; keep merge with people.", "CWE-284",
+            symbol=jname))
+    return out
+
 
 def finding(rule, title, sev, conf, area, path, line, desc, fix, cwe, symbol=None):
     loc = {"path": path}
@@ -124,7 +225,8 @@ def audit(path, text):
         has_secrets = "secrets." in job_text or job.get("secrets") == "inherit"
         can_write = writes(jperms)
         inv["jobs"][jname] = {"permissions": jperms, "runs_on": job.get("runs-on"),
-                              "uses": [s["uses"] for s in steps if isinstance(s.get("uses"), str)]}
+                              "uses": [s["uses"] for s in steps if isinstance(s.get("uses"), str)],
+                              "agent_steps": sum(1 for s in steps if is_agent(s))}
         start = lines.find("%s:" % jname) or 1
 
         runs_on = json.dumps(job.get("runs-on"))
@@ -159,6 +261,9 @@ def audit(path, text):
                         "this job's token%s." % (owner, " and secrets" if has_secrets else ""),
                         "Pin to a full commit SHA (uses: %s@<40-char sha> # %s) and update it with Dependabot."
                         % (uses.rsplit("@", 1)[0], ref), "CWE-829", symbol="%s/%s" % (jname, uses)))
+
+            if is_agent(step):
+                out += agent_findings(path, name, lines, start, trig, jname, job, jperms, step)
 
             scripts = [step.get("run")] if isinstance(step.get("run"), str) else []
             if uses.startswith("actions/github-script") and isinstance(with_.get("script"), str):

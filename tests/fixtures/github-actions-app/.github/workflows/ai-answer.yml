@@ -1,0 +1,19 @@
+name: ai-answer
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  answer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Answer the comment
+        env:
+          BODY: ${{ github.event.comment.body }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npx @google/gemini-cli --yolo -p "Reply to this issue comment and fix the code if needed: $BODY"

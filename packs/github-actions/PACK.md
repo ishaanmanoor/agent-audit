@@ -40,6 +40,17 @@ whether a branch is protected.
 - **Not a finding when:** the job checks out the base branch (no `ref:`), only reads files as data (no install or build), or runs in an environment with required reviewers that gates outside contributors. Labelers and greeting bots on `pull_request_target` are fine.
 - **Fix:** build in a `pull_request` workflow without secrets; do the privileged step in a `workflow_run` job that only downloads artifacts and treats them as untrusted data.
 
+### github-actions.agent.untrusted-trigger / agent.prompt-interpolation / agent.can-merge
+Coding agents and LLM calls in workflows: `anthropics/claude-code-action`, `openai/codex-action`,
+`google-github-actions/run-gemini-cli`, `actions/ai-inference`, and `run:` steps that call `claude`,
+`codex`, `gemini`, `aider` or an LLM API. Issue, comment and pull request text becomes their prompt,
+so whoever writes that text can try to steer them (prompt injection).
+- **Area:** injection (access-control for can-merge). CWE-1427.
+- **Severity guide:** rate what an injected prompt could do with what the job grants. Critical when untrusted users can trigger it and it has a write token or deploy/package secrets plus unrestricted shell or merge/push; high with a write token, non-LLM secrets or unrestricted shell; medium when read-only with an allowlist (it can still leak what it reads into a comment). Prompt interpolation is high on an ungated untrusted trigger, medium behind a gate. Merge or push is high on untrusted triggers, medium otherwise (it skips human review).
+- **Look for:** triggers outside users control (`issues`, `issue_comment`, `pull_request_target`, `discussion`, review comments) with no `author_association` or maintainer-label check in the job or step `if:`; `contents: write`, `pull-requests: write`, `secrets.*` beyond the LLM key; tools like bare `Bash`, `--dangerously-skip-permissions`, `--yolo`, `--full-auto`, `danger-full-access`; allowed tools that include `gh pr merge` or `git push`; `${{ github.event.issue.body }}`-style text pasted into `prompt:`.
+- **Mitigations (not a finding, or lower):** `author_association` in OWNER/MEMBER/COLLABORATOR; a label only maintainers can apply; claude-code-action's default write-access check on the actor (removed by `allowed_non_write_users`); a read-only token; a tool allowlist without shell; event text passed via env or file and labelled as untrusted data. A label gate does not cover prompt interpolation: the author can edit the text after labelling.
+- **Fix:** gate on membership, drop write scopes and extra secrets from the agent job, allowlist tools, never let the agent merge, and keep event text out of the prompt template.
+
 ### github-actions.permissions.write-all / github-actions.permissions.missing
 - **Area:** config
 - **Severity guide:** medium for `write-all` on workflows that pull requests or issues can trigger; low for `write-all` on trusted triggers (push to main, tags, workflow_dispatch) and for a missing permissions block.

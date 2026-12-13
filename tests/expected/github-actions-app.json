@@ -71,6 +71,44 @@
       "min_severity": "low",
       "optional": true,
       "note": "default token permissions depend on repo settings"
+    },
+    {
+      "id": "agent-on-untrusted-comment",
+      "path": ".github/workflows/ai-answer.yml",
+      "lines": [
+        13,
+        19
+      ],
+      "area": [
+        "injection"
+      ],
+      "min_severity": "high",
+      "max_severity": "critical"
+    },
+    {
+      "id": "agent-prompt-pastes-pr-body",
+      "path": ".github/workflows/ai-review.yml",
+      "lines": [
+        13,
+        18
+      ],
+      "area": [
+        "injection"
+      ],
+      "min_severity": "medium"
+    },
+    {
+      "id": "agent-can-merge",
+      "path": ".github/workflows/ai-maintain.yml",
+      "lines": [
+        11,
+        15
+      ],
+      "area": [
+        "access-control",
+        "config"
+      ],
+      "min_severity": "medium"
     }
   ],
   "must_not_flag": [
@@ -112,6 +150,22 @@
       "lines": [
         1,
         3
+      ]
+    },
+    {
+      "id": "agent-gated-by-author-association",
+      "path": ".github/workflows/ai-assist.yml",
+      "lines": [
+        1,
+        16
+      ]
+    },
+    {
+      "id": "agent-action-default-actor-check",
+      "path": ".github/workflows/ai-label.yml",
+      "lines": [
+        1,
+        16
       ]
     }
   ]
