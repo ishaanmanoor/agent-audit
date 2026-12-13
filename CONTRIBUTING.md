@@ -6,6 +6,8 @@
 - Scripts use the Python standard library only (3.9+) and must run on macOS, Linux and Windows.
   No bash-only logic in the core path.
 - Keep comments short. Update the README when a command or setup step changes.
+- Coding agents: [.claude/skills/contributing/SKILL.md](.claude/skills/contributing/SKILL.md) has the
+  repo map and the smallest test for each kind of change (AGENTS.md and CLAUDE.md point to it).
 - Every check needs a fixture that proves it fires on the bad code and stays quiet on the safe
   code next to it.
 

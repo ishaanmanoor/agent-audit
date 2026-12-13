@@ -1,0 +1,20 @@
+# Repo map
+
+- `AUDIT.md`: agent playbook, phases 1-6. `grep -n "^#" AUDIT.md`, then read one section.
+- `scripts/recon.py` (1): stack, pack pick, `entry_points`. `RUN_STATE` + `fresh_run` = run-state guard (refuses committed `.security-audit/`, archives the previous run).
+- `scripts/scan.py` (2): semgrep, osv, gitleaks, pack scripts -> `.security-audit/candidates/`.
+- `scripts/triage.py` (5): validate, fingerprint, merge, suppress, rank -> `findings.json`.
+- `scripts/report.py` (6a): `security-report.md`. `sarif.py`: SARIF. `file_issues.py`: issues and draft advisories (dry run unless `--apply`).
+- `scripts/probe.py` + `scripts/lib/live.py` (4): every live request goes through `LiveClient` (allowlist, budget, log).
+- `scripts/lib/findings.py`: `validate` (schema), `redact`, `fingerprint`. Redaction runs on every finding written.
+- `scripts/lib/common.py`: paths, config, `iter_files`, safe JSON IO (no writes through symlinks). `lib/miniyaml.py`: stdlib YAML subset.
+- `schema/finding.json`: finding contract; change with `lib/findings.py` and tests.
+- `packs/<name>/PACK.md`: front matter `detect` decides loading; body is the agent checklist. `checks/semgrep/*.yml` rules need `metadata.agent_audit`; `checks/*.py` print schema findings.
+- `adapters/`: per-agent instructions, installed by `scripts/install.py`. `ci/agent-audit-scan.yml`: CI template.
+- `tests/fixtures/<pack>-app/`: planted bugs + decoys. `tests/expected/<pack>-app.json`: answer key, scored by `tests/eval_fixture.py`; `tests/run_e2e.py` runs a real agent (manual, not CI).
+
+Semgrep rule check (needs semgrep):
+
+```sh
+semgrep --config packs/<p>/checks/semgrep tests/fixtures/<p>-app --json -q | python -c "import json,sys;[print(r['check_id'].split('.')[-1],r['path'],r['start']['line']) for r in json.load(sys.stdin)['results']]"
+```
