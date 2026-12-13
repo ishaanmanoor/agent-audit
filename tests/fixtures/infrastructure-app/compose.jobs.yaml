@@ -1,0 +1,11 @@
+services:
+  artifact-worker:
+    image: registry.example.test/northstar/worker:2.3.0
+    privileged: true
+    network_mode: host
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+    environment:
+      DATABASE_PASSWORD: "compose_fake_password_6d873a1f"

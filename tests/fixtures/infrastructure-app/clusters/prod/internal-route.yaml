@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: admin-console
+  namespace: operations
+spec:
+  ingressClassName: internal
+  rules:
+    - host: admin.internal.northstar.example.test
+      http:
+        paths:
+          - path: /admin
+            pathType: Prefix
+            backend:
+              service:
+                name: admin-console
+                port:
+                  number: 8080

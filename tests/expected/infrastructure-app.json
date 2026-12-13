@@ -1,0 +1,33 @@
+{
+  "fixture": "infrastructure-app",
+  "packs": ["core", "infrastructure"],
+  "must_find": [
+    {"id": "worker-image-runs-as-root", "path": "Dockerfile", "lines": [4, 4], "area": ["config"], "min_severity": "medium"},
+    {"id": "worker-compose-privileged", "path": "compose.jobs.yaml", "lines": [4, 4], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-compose-host-network", "path": "compose.jobs.yaml", "lines": [5, 5], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-compose-runtime-socket", "path": "compose.jobs.yaml", "lines": [8, 8], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-compose-password-literal", "path": "compose.jobs.yaml", "lines": [11, 11], "area": ["secrets"], "min_severity": "high"},
+    {"id": "worker-pod-host-network", "path": "clusters/prod/worker.yaml", "lines": [16, 16], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-pod-runs-as-root", "path": "clusters/prod/worker.yaml", "lines": [21, 21], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-pod-privileged", "path": "clusters/prod/worker.yaml", "lines": [22, 22], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-pod-runtime-socket", "path": "clusters/prod/worker.yaml", "lines": [29, 29], "area": ["config"], "min_severity": "high"},
+    {"id": "worker-policy-all-actions", "path": "terraform/permissions.tf", "lines": [4, 4], "area": ["access-control"], "min_severity": "high"},
+    {"id": "downloads-bucket-public-access", "path": "terraform/public_assets.tf", "lines": [7, 7], "area": ["data-exposure"], "min_severity": "high"},
+    {"id": "worker-secret-in-terraform", "path": "terraform/secrets.tf", "lines": [7, 7], "area": ["secrets"], "min_severity": "high"},
+    {"id": "admin-console-public-ingress", "path": "clusters/prod/admin-route.yaml", "lines": [6, 18], "area": ["access-control", "data-exposure"], "min_severity": "high", "semgrep": false, "note": "the production ingress routes the administrative console through the public ingress class"},
+    {"id": "automation-role-all-repositories", "path": "terraform/identity.tf", "lines": [9, 13], "area": ["access-control"], "min_severity": "high", "semgrep": false, "note": "the OIDC subject wildcard permits the main branch from every repository in the organization to assume the role"},
+    {"id": "operations-log-retention-too-short", "path": "terraform/audit_logs.tf", "lines": [1, 4], "area": ["data-exposure"], "min_severity": "medium", "semgrep": false, "note": "the seven-day expiry is shorter than the service audit retention requirement"}
+  ],
+  "must_not_flag": [
+    {"id": "catalog-image-non-root", "path": "apps/catalog/Dockerfile", "lines": [1, 5]},
+    {"id": "production-compose-defaults", "path": "compose.yaml", "lines": [1, 23]},
+    {"id": "development-compose-override", "path": "compose.dev.yaml", "lines": [1, 13]},
+    {"id": "catalog-pod-restricted", "path": "clusters/prod/catalog.yaml", "lines": [15, 26]},
+    {"id": "internal-admin-route", "path": "clusters/prod/internal-route.yaml", "lines": [6, 18]},
+    {"id": "catalog-policy-scoped-actions", "path": "terraform/catalog_permissions.tf", "lines": [1, 12]},
+    {"id": "catalog-bucket-private", "path": "terraform/private_assets.tf", "lines": [5, 11]},
+    {"id": "catalog-secret-manager-reference", "path": "terraform/secret_reference.tf", "lines": [1, 13]},
+    {"id": "catalog-release-role-scoped", "path": "terraform/identity_catalog.tf", "lines": [9, 13]},
+    {"id": "catalog-log-retention", "path": "terraform/catalog_logs.tf", "lines": [1, 4]}
+  ]
+}

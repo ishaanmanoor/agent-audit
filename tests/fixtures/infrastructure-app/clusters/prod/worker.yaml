@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: artifact-worker
+  namespace: jobs
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: artifact-worker
+  template:
+    metadata:
+      labels:
+        app: artifact-worker
+    spec:
+      hostNetwork: true
+      containers:
+        - name: worker
+          image: registry.example.test/northstar/worker:2.3.0
+          securityContext:
+            runAsUser: 0
+            privileged: true
+          volumeMounts:
+            - name: runtime
+              mountPath: /var/run/docker.sock
+      volumes:
+        - name: runtime
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
