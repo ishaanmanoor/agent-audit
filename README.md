@@ -200,6 +200,20 @@ python tests/eval_fixture.py <project>/.security-audit/findings.json tests/expec
 `--score` prints one line of JSON (found, decoys, under/over-rated, calibrated, passed) for
 comparing agents and releases.
 
+### Blind audits of other projects
+
+```sh
+python tests/run_e2e.py --agent claude --project ../some-app --expected ~/keys/some-app.json [--cleanup]
+```
+
+The answer key uses the same format as `tests/expected/` and must sit outside both the project
+and this toolkit (the agent can read the toolkit). The project is copied to a temp dir without its
+`.git`, `.security-audit/`, `node_modules` or virtualenvs and committed to a fresh repo, so the
+original is never modified and its history can't give fixes away. The agent is told not to
+install anything, file issues or send live requests. Secrets in the transcript are masked with
+the same redaction as findings. The temp copy is kept for inspection unless you pass
+`--cleanup`; otherwise delete the printed `aa-e2e-*` folder when done.
+
 ## License
 
 MIT

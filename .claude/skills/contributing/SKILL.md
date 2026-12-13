@@ -21,7 +21,7 @@ Owners and invariants: [map.md](map.md) (load on demand).
 | entry points, coverage | `$T "test_coverage.py"` |
 | lib, schema | `$T "test_lib.py"` |
 | sarif / issues / live | `$T "test_sarif.py"` / `"test_file_issues.py"` / `"test_live.py"` |
-| adapters / scorer | `$T "test_adapters.py"` / `"test_eval.py"` |
+| adapters / scorer / e2e runner | `$T "test_adapters.py"` / `"test_eval.py"` / `"test_run_e2e.py"` |
 
 Full suite `$T "test_*.py"` once, before push.
 
