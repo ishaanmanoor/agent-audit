@@ -1,0 +1,65 @@
+rules:
+  - id: hosted-appwrite-write-any
+    message: Appwrite grants document write access to any visitor. Restrict writes to the verified user or a server role.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: hosted.appwrite.write-any
+        area: access-control
+        severity: critical
+        confidence: likely
+        pack: hosted-backends
+    pattern-regex: 'Permission\.write\s*\(\s*Role\.any\s*\(\s*\)\s*\)'
+
+  - id: hosted-appwrite-client-key
+    message: An Appwrite server API key is assigned in application code. Keep it in server-only runtime secrets.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: hosted.appwrite.server-key-client
+        area: secrets
+        severity: critical
+        confidence: likely
+        pack: hosted-backends
+    pattern-regex: 'appwriteServerKey\s*=\s*"[^"]+"'
+
+  - id: hosted-pocketbase-empty-rule
+    message: A PocketBase collection rule is empty and may allow public access.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: hosted.pocketbase.empty-collection-rule
+        area: access-control
+        severity: critical
+        confidence: likely
+        pack: hosted-backends
+    pattern-regex: '"(?:listRule|viewRule|createRule|updateRule|deleteRule)"\s*:\s*""'
+
+  - id: hosted-pocketbase-admin-credential
+    message: PocketBase admin credentials are committed in source.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: hosted.pocketbase.admin-credential
+        area: secrets
+        severity: critical
+        confidence: likely
+        pack: hosted-backends
+    pattern-regex: 'admin(?:Email|Password|Token)\s*=\s*"[^"]+"'
+
+  - id: hosted-sql-connection-uri
+    message: A Neon or PlanetScale database URI contains credentials in source or an environment file.
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      agent_audit:
+        rule_id: hosted.sql.connection-uri
+        area: secrets
+        severity: critical
+        confidence: likely
+        pack: hosted-backends
+    pattern-regex: '(?i)(?:postgres(?:ql)?|mysql)://[^:/@\s]+:[^@/\s]+@[^/\s]+'

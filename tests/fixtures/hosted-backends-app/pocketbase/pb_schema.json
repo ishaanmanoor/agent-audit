@@ -1,0 +1,12 @@
+{
+  "collections": [
+    {
+      "name": "invoices",
+      "listRule": "",
+      "viewRule": "@request.auth.id != \"\"",
+      "createRule": "@request.auth.id = owner",
+      "updateRule": "@request.auth.id = owner",
+      "deleteRule": "@request.auth.id = owner"
+    }
+  ]
+}
