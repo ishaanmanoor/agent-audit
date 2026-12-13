@@ -1,0 +1,98 @@
+rules:
+  - id: dom-xss-from-url
+    message: >-
+      Text from the URL (query, hash, referrer, window.name) is written as HTML. A link with a
+      crafted parameter runs script in the victim's session. Use textContent, build elements, or
+      sanitize with DOMPurify.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-79"]
+      agent_audit: {rule_id: browser.dom-xss, area: injection, severity: high, confidence: likely, pack: browser}
+    mode: taint
+    pattern-sources:
+      - pattern: window.location
+      - pattern: location.$PROP
+      - pattern: document.location
+      - pattern: document.URL
+      - pattern: document.referrer
+      - pattern: window.name
+      - pattern: new URLSearchParams(...)
+    pattern-sanitizers:
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: encodeURIComponent(...)
+    pattern-sinks:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+      - pattern: $EL.insertAdjacentHTML($POS, $X)
+      - pattern: document.write($X)
+      - pattern: document.writeln($X)
+
+  - id: react-unsanitized-inner-html
+    message: >-
+      dangerouslySetInnerHTML renders a value that is not sanitized. If any part comes from users
+      (markdown, profile fields, API data), it is stored XSS. Wrap it in DOMPurify.sanitize().
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-79"]
+      agent_audit: {rule_id: browser.dom-xss, area: injection, severity: high, confidence: suspected, pack: browser}
+    patterns:
+      - pattern: '<$EL dangerouslySetInnerHTML={{__html: $X}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(...)}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: "..."}} />'
+
+  - id: message-listener-without-origin-check
+    message: >-
+      This message listener acts on event.data without comparing event.origin to a trusted origin,
+      so any page that frames or opens this one can send it commands.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-346"]
+      agent_audit: {rule_id: browser.postmessage, area: access-control, severity: high, confidence: likely, pack: browser}
+    patterns:
+      - pattern-either:
+          - pattern: '$W.addEventListener("message", ($E) => {...})'
+          - pattern: '$W.addEventListener("message", async ($E) => {...})'
+          - pattern: '$W.addEventListener("message", function ($E) {...})'
+          - pattern: '$W.addEventListener("message", async function ($E) {...})'
+      - pattern-not: '$W.addEventListener("message", ($E) => {... if (<... $E.origin ...>) $S; ...})'
+      - pattern-not: '$W.addEventListener("message", async ($E) => {... if (<... $E.origin ...>) $S; ...})'
+      - pattern-not: '$W.addEventListener("message", function ($E) {... if (<... $E.origin ...>) $S; ...})'
+      - pattern-not: '$W.addEventListener("message", async function ($E) {... if (<... $E.origin ...>) $S; ...})'
+
+  - id: postmessage-secret-to-any-origin
+    message: >-
+      A token or secret is posted with targetOrigin "*", so whatever page is the parent or opener
+      (any site that frames this one) receives it. Name the exact receiving origin.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-201"]
+      agent_audit: {rule_id: browser.postmessage, area: data-exposure, severity: high, confidence: likely, pack: browser}
+    patterns:
+      - pattern: '$W.postMessage({..., $K: $V, ...}, "*")'
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i).*(token|secret|session|jwt|password|apikey|api_key|credential).*
+
+  - id: token-in-web-storage
+    message: >-
+      An auth token is kept in localStorage/sessionStorage, where any script on the origin (one XSS,
+      one compromised dependency) can read and exfiltrate it. Prefer an HttpOnly cookie or keep
+      short-lived tokens in memory.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-922"]
+      agent_audit: {rule_id: browser.token-storage, area: secrets, severity: medium, confidence: likely, pack: browser}
+    patterns:
+      - pattern-either:
+          - pattern: localStorage.setItem($K, $V)
+          - pattern: sessionStorage.setItem($K, $V)
+          - pattern: window.localStorage.setItem($K, $V)
+          - pattern: window.sessionStorage.setItem($K, $V)
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i)^["'`].*(token|jwt|session|auth|secret|password|credential).*["'`]$

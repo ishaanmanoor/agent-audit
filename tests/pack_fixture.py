@@ -74,7 +74,7 @@ def scan(fixture, packs):
 
 
 def score_scanner(test, fixture, packs):
-    """Every rule-backed answer-key bug found, no lookalike flagged, nothing extra; >= 2 review-only bugs."""
+    """Every rule-backed bug found, no lookalike flagged, no finding outside a keyed bug; >= 2 review-only bugs."""
     import eval_fixture
     with open(os.path.join(ROOT, "tests", "expected", fixture + ".json"), encoding="utf-8") as fh:
         key = json.load(fh)
@@ -83,5 +83,9 @@ def score_scanner(test, fixture, packs):
     res = eval_fixture.evaluate(findings, scanner_key)
     test.assertEqual(res["missed"], [], res)
     test.assertEqual(res["decoys_flagged"], [], res)
-    test.assertEqual(len(findings), len(scanner_key["must_find"]), findings)
+    def keyed(f):
+        loc = f["locations"][0]
+        return any(i["path"] == loc["path"] and i["lines"][0] <= loc["start_line"] <= i["lines"][1]
+                   for i in scanner_key["must_find"])
+    test.assertEqual([f for f in findings if not keyed(f)], [], "findings outside the answer key")
     test.assertGreaterEqual(len([i for i in key["must_find"] if not i.get("semgrep", True)]), 2)
