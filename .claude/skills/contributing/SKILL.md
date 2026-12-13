@@ -18,6 +18,7 @@ Owners and invariants: [map.md](map.md) (load on demand).
 | recon, scan, deps | `$T "test_python_deps.py"` |
 | triage, suppress | `$T "test_triage.py"`; `$T "test_suppress.py"` |
 | report | `$T "test_ci_template.py"`; `$T "test_suppress.py"` |
+| entry points, coverage | `$T "test_coverage.py"` |
 | lib, schema | `$T "test_lib.py"` |
 | sarif / issues / live | `$T "test_sarif.py"` / `"test_file_issues.py"` / `"test_live.py"` |
 | adapters / scorer | `$T "test_adapters.py"` / `"test_eval.py"` |
