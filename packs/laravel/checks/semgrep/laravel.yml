@@ -1,0 +1,97 @@
+rules:
+  - id: laravel-route-middleware-bypass
+    message: A route removes authentication or permission middleware. Trace the full route group and policy chain before allowing the operation.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-862"]
+      agent_audit: {rule_id: laravel.routes.middleware-bypass, area: access-control, severity: high, confidence: suspected, pack: laravel}
+    pattern-either:
+      - pattern: Route::get(...)->withoutMiddleware($MIDDLEWARE)
+      - pattern: Route::post(...)->withoutMiddleware($MIDDLEWARE)
+      - pattern: Route::put(...)->withoutMiddleware($MIDDLEWARE)
+      - pattern: Route::patch(...)->withoutMiddleware($MIDDLEWARE)
+      - pattern: Route::delete(...)->withoutMiddleware($MIDDLEWARE)
+    metavariable-regex:
+      metavariable: $MIDDLEWARE
+      regex: '(?i)(auth|can:|permission|ability)'
+    paths:
+      include: [routes/**/*.php]
+
+  - id: laravel-model-unrestricted-guarding
+    message: This Eloquent model disables mass-assignment protection. Check every request-driven fill, create, and update path.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-915"]
+      agent_audit: {rule_id: laravel.access.model-mass-assignment, area: access-control, severity: high, confidence: likely, pack: laravel}
+    pattern-regex: '(?m)protected\s+\$guarded\s*=\s*\[\s*\]\s*;'
+    paths:
+      include: [app/Models/**/*.php]
+
+  - id: laravel-sql-interpolation
+    message: Request data is concatenated into raw SQL. Use query-builder conditions or bound parameters.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: laravel.injection.raw-sql, area: injection, severity: high, confidence: likely, pack: laravel}
+    pattern-either:
+      - pattern: |
+          DB::select("..." . $REQUEST->input(...) . "...")
+      - pattern: |
+          DB::statement("..." . $REQUEST->input(...) . "...")
+      - pattern: |
+          $QUERY->whereRaw("..." . $REQUEST->input(...) . "...")
+    paths:
+      include: [app/**/*.php]
+
+  - id: laravel-client-file-path
+    message: A request value selects the file sent to the caller. Resolve an authorized file record instead of accepting a client path.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-22"]
+      agent_audit: {rule_id: laravel.files.client-path, area: data-exposure, severity: high, confidence: suspected, pack: laravel}
+    pattern-either:
+      - pattern: Storage::download($REQUEST->input(...))
+      - pattern: Storage::disk(...)->download($REQUEST->input(...))
+      - pattern: response()->download($REQUEST->input(...))
+    paths:
+      include: [app/**/*.php]
+
+  - id: laravel-ssrf-request-url
+    message: An outbound HTTP request uses a request-controlled destination. Restrict it to fixed or allowlisted hosts and validate redirects.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-918"]
+      agent_audit: {rule_id: laravel.network.ssrf, area: abuse, severity: high, confidence: suspected, pack: laravel}
+    pattern-either:
+      - pattern: Http::get($REQUEST->input(...))
+      - pattern: Http::post($REQUEST->input(...), ...)
+      - pattern: Http::withOptions(...)->get($REQUEST->input(...))
+    paths:
+      include: [app/**/*.php]
+
+  - id: laravel-debug-default-enabled
+    message: Laravel debug mode defaults to true. A production deployment without an explicit override may expose exception details.
+    languages: [php]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-489"]
+      agent_audit: {rule_id: laravel.config.debug-enabled, area: config, severity: high, confidence: likely, pack: laravel}
+    pattern: env('APP_DEBUG', true)
+    paths:
+      include: [config/app.php]
+
+  - id: laravel-hardcoded-app-key
+    message: APP_KEY has a committed string fallback. Remove it and rotate any key that was usable outside a fixture.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-798"]
+      agent_audit: {rule_id: laravel.secrets.application-key, area: secrets, severity: high, confidence: likely, pack: laravel}
+    pattern: env('APP_KEY', '...')
+    paths:
+      include: [config/app.php]
