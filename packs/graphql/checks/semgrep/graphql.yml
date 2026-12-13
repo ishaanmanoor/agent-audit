@@ -1,0 +1,65 @@
+rules:
+  - id: graphql-unscoped-id-lookup
+    message: Resolver performs an object lookup by request ID without a tenant scope. Verify resolver authorization.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-639"]
+      agent_audit: {rule_id: graphql.access.unscoped-id-lookup, area: access-control, severity: high, confidence: suspected, pack: graphql}
+    pattern: 'context.db.$MODEL.findUnique({where: {id: args.$ID}})'
+
+  - id: graphql-sql-interpolation
+    message: Resolver input is interpolated into a raw SQL query.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: graphql.injection.resolver-sinks, area: injection, severity: high, confidence: likely, pack: graphql}
+    pattern-either:
+      - pattern: $DB.$METHOD(`...${args.$VALUE}...`)
+      - pattern: $DB.$METHOD(`...${$CTX.args.$VALUE}...`)
+
+  - id: graphql-shell-input
+    message: Resolver argument is passed to a shell command.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-78"]
+      agent_audit: {rule_id: graphql.injection.resolver-sinks, area: injection, severity: high, confidence: likely, pack: graphql}
+    pattern: exec(args.$COMMAND, $CALLBACK)
+
+  - id: graphql-http-batch-enabled
+    message: HTTP batching is enabled without a visible per-request batch cap.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-770"]
+      agent_audit: {rule_id: graphql.abuse.query-cost, area: abuse, severity: high, confidence: suspected, pack: graphql}
+    pattern: 'allowBatchedHttpRequests: true'
+
+  - id: graphql-depth-limit-unbounded
+    message: GraphQL depth validation is configured with an effectively unbounded depth limit.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-400"]
+      agent_audit: {rule_id: graphql.abuse.query-cost, area: abuse, severity: high, confidence: suspected, pack: graphql}
+    pattern: depthLimit(Infinity)
+
+  - id: graphql-alias-limit-unbounded
+    message: GraphQL alias validation is configured with an effectively unbounded alias limit.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-400"]
+      agent_audit: {rule_id: graphql.abuse.query-cost, area: abuse, severity: high, confidence: suspected, pack: graphql}
+    pattern: aliasLimit(Infinity)
+
+  - id: graphql-python-sql-interpolation
+    message: Resolver argument is interpolated into a SQL statement passed to execute.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: graphql.injection.resolver-sinks, area: injection, severity: high, confidence: likely, pack: graphql}
+    pattern: $CURSOR.execute(f"...{$VALUE}...")

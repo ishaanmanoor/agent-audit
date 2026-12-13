@@ -1,0 +1,31 @@
+scalar DateOnly
+
+type Workspace {
+  id: ID!
+  title: String!
+  projects: [Project!]!
+}
+
+type Project {
+  id: ID!
+  title: String!
+  updatedAt: DateOnly!
+}
+
+input ProjectInput {
+  title: String!
+  dueOn: DateOnly
+}
+
+type Query {
+  workspace(id: ID!): Workspace
+  project(id: ID!): Project
+  searchProjects(term: String!): [Project!]!
+  projectCount(term: String!): Int!
+}
+
+type Mutation {
+  archiveWorkspace(id: ID!): Workspace
+  exportWorkspace(id: ID!): String!
+  createSnapshot(format: String!): String!
+}

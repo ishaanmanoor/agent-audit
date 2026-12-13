@@ -48,6 +48,19 @@ def assert_neutral(test, fixture_dir):
                     test.assertIsNone(COMMENT.match(line), "%s:%d has a comment" % (path, n))
 
 
+def assert_recon_loads(test, fixture, pack):
+    """recon.py picks the pack from the fixture's own signals."""
+    with tempfile.TemporaryDirectory() as temp:
+        project = os.path.join(temp, fixture)
+        shutil.copytree(os.path.join(ROOT, "tests", "fixtures", fixture), project)
+        proc = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "recon.py"), project],
+                              capture_output=True, text=True, timeout=120)
+        test.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        with open(os.path.join(project, ".security-audit", "recon.json"), encoding="utf-8") as fh:
+            names = {p["name"] for p in json.load(fh)["packs"]}
+    test.assertIn(pack, names)
+
+
 def scan(fixture, packs):
     """Run the packs' Semgrep rules over a temp copy of tests/fixtures/<fixture> (Semgrep skips tests/)."""
     with tempfile.TemporaryDirectory() as temp:
