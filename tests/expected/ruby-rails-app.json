@@ -1,0 +1,26 @@
+{
+  "fixture": "ruby-rails-app",
+  "packs": ["core", "ruby-rails"],
+  "must_find": [
+    {"id": "invoice-cross-account-lookup", "path": "app/controllers/invoices_controller.rb", "lines": [3, 5], "area": ["access-control"], "min_severity": "medium", "note": "authentication is inherited, but lookup is not scoped to the current account"},
+    {"id": "invoice-search-sql-injection", "path": "app/controllers/invoices_controller.rb", "lines": [14, 16], "area": ["injection"], "min_severity": "high"},
+    {"id": "profile-mass-assignment", "path": "app/controllers/profiles_controller.rb", "lines": [2, 5], "area": ["access-control"], "min_severity": "high"},
+    {"id": "note-preview-raw-html", "path": "app/controllers/notes_controller.rb", "lines": [2, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "unsafe-preference-deserialization", "path": "app/controllers/imports_controller.rb", "lines": [2, 4], "area": ["injection"], "min_severity": "high"},
+    {"id": "document-path-traversal", "path": "app/controllers/documents_controller.rb", "lines": [2, 4], "area": ["data-exposure"], "min_severity": "high"},
+    {"id": "production-debug-errors", "path": "config/environments/production.rb", "lines": [2, 2], "area": ["config"], "min_severity": "medium"},
+    {"id": "production-ssl-disabled", "path": "config/environments/production.rb", "lines": [3, 3], "area": ["config"], "min_severity": "medium"},
+    {"id": "hardcoded-payment-api-key", "path": "config/environments/production.rb", "lines": [4, 4], "area": ["secrets"], "min_severity": "high"}
+  ],
+  "must_not_flag": [
+    {"id": "account-scoped-invoice", "path": "app/controllers/invoices_controller.rb", "lines": [8, 11]},
+    {"id": "bound-invoice-search", "path": "app/controllers/invoices_controller.rb", "lines": [19, 22]},
+    {"id": "profile-strong-parameters", "path": "app/controllers/profiles_controller.rb", "lines": [9, 13]},
+    {"id": "sanitized-note-preview", "path": "app/controllers/notes_controller.rb", "lines": [7, 9]},
+    {"id": "data-only-json-import", "path": "app/controllers/imports_controller.rb", "lines": [8, 11]},
+    {"id": "account-authorized-document", "path": "app/controllers/documents_controller.rb", "lines": [7, 11]},
+    {"id": "runtime-api-key", "path": "config/environments/production.rb", "lines": [5, 5]},
+    {"id": "development-debug-errors", "path": "config/environments/development.rb", "lines": [3, 3]},
+    {"id": "development-ssl-disabled", "path": "config/environments/development.rb", "lines": [4, 4]}
+  ]
+}
