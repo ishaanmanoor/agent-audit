@@ -1,0 +1,9 @@
+{
+  "name": "cedar-billing",
+  "private": true,
+  "dependencies": {
+    "firebase": "^11.0.0",
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

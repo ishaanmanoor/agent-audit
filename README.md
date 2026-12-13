@@ -168,6 +168,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 |---|---|---|
 | [hosted-backends](packs/hosted-backends/PACK.md) | Appwrite, PocketBase, Convex, Neon or PlanetScale SDKs | service permissions, server credentials, Convex auth and ownership, hosted SQL connection exposure |
 | [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config |
+| [firebase](packs/firebase/PACK.md) | Firebase SDKs, firebase.json or Firebase rules files | Firestore, Realtime Database and Storage rules, server credentials, callable and HTTP function authorization |
 | [node-web](packs/node-web/PACK.md) | Express, Next.js, Fastify, Koa, Hono | route auth, middleware order, server actions, CORS, cookies, headers |
 | [graphql](packs/graphql/PACK.md) | Apollo Server, graphql-yoga, Strawberry, Graphene | schema and resolver authorization, tenant scope, scalar/input handling, query cost, resolver sinks |
 | [supabase](packs/supabase/PACK.md) | supabase-js, `supabase/` folder | RLS, policies, service role key exposure, storage, auth settings, edge functions, RPC |
@@ -190,7 +191,7 @@ AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV wit
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|hosted-backends-app|mcp-server-app|github-actions-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|firebase-app|hosted-backends-app|mcp-server-app|github-actions-app`.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.
