@@ -30,6 +30,13 @@ Before reporting, check the full `before_action` chain (including concerns and s
 - **Not a finding when:** the input is passed through a narrow `params.require(...).permit(...)` method and sensitive fields are excluded.
 - **Fix:** use a dedicated strong-parameters method with an explicit allowlist.
 
+### ruby-rails.abuse.business-invariants
+- **Area:** abuse
+- **Severity guide:** medium for bypassing a review or state transition; high when it grants money, access, or a privileged change.
+- **Look for:** approval paths that check only the reviewer role, state transitions that can be replayed, and financial limits that compare one request with a total but ignore prior completed actions.
+- **Not a finding when:** the actor is separated from the requester, transitions are limited to valid prior states, and cumulative amounts are checked inside a transaction or row lock.
+- **Fix:** enforce actor separation and state/value invariants atomically where concurrent requests could otherwise bypass them.
+
 ### ruby-rails.injection.sql-interpolation
 - **Area:** injection
 - **Severity guide:** high when request data is interpolated into SQL, including `where`, `order`, `find_by_sql`, or connection methods.
