@@ -1,0 +1,22 @@
+{
+  "fixture": "browser-app",
+  "packs": ["core", "browser"],
+  "must_find": [
+    {"id": "help-search-dom-xss", "path": "src/widgets/help-search.js", "lines": [2, 4], "area": ["injection"], "min_severity": "high", "note": "?q=<img src=x onerror=...> on the marketing site"},
+    {"id": "profile-bio-markdown-xss", "path": "src/components/ProfileBio.jsx", "lines": [8, 8], "area": ["injection"], "min_severity": "high", "note": "marked does not sanitize; any member's bio runs script for everyone who views it"},
+    {"id": "embed-listener-no-origin", "path": "src/embed/bridge.js", "lines": [7, 17], "area": ["access-control", "injection", "auth"], "min_severity": "high", "note": "any site framing the board can create cards as the signed-in user"},
+    {"id": "embed-token-to-any-parent", "path": "src/embed/bridge.js", "lines": [19, 19], "area": ["data-exposure", "secrets", "auth"], "min_severity": "high", "note": "any framing site receives the bearer token"},
+    {"id": "tokens-in-local-storage", "path": "src/lib/session.js", "lines": [11, 12], "area": ["secrets", "auth", "data-exposure"], "min_severity": "medium", "max_severity": "high", "note": "turns any XSS above into persistent account takeover via the refresh token"},
+    {"id": "comment-author-javascript-url", "path": "src/components/CommentList.jsx", "lines": [8, 8], "area": ["injection"], "min_severity": "medium", "semgrep": false, "note": "React 18 still renders javascript: URLs in href; a member sets website to javascript:..."},
+    {"id": "partner-origin-suffix-check", "path": "src/embed/partner.js", "lines": [5, 10], "area": ["injection", "access-control"], "min_severity": "high", "semgrep": false, "note": "endsWith(\"teamboard.example\") accepts https://evilteamboard.example, which then injects headerHtml"}
+  ],
+  "must_not_flag": [
+    {"id": "comment-body-escaped", "path": "src/components/CommentList.jsx", "lines": [9, 9]},
+    {"id": "release-notes-sanitized", "path": "src/components/ReleaseNotes.jsx", "lines": [11, 11]},
+    {"id": "welcome-text-content", "path": "src/widgets/welcome.js", "lines": [1, 5]},
+    {"id": "help-results-built-with-dom", "path": "src/widgets/help-search.js", "lines": [8, 17]},
+    {"id": "checkout-origin-and-source", "path": "src/embed/checkout-frame.js", "lines": [1, 17]},
+    {"id": "preferences-in-local-storage", "path": "src/lib/preferences.js", "lines": [1, 13]},
+    {"id": "no-csp-header", "path": "index.html", "lines": [1, 14], "note": "hardening only; report CSP in notes, not as a finding"}
+  ]
+}
