@@ -22,6 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib import cvss  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, is_excluded,  # noqa: E402
                         load_config, out_dir, read_json, write_json)
 from lib.findings import fingerprint, redact, redact_finding, untrusted, validate  # noqa: E402
@@ -50,7 +51,7 @@ def load_candidates(cand_dir):
                 continue
             f.pop("id", None)
             f.pop("fingerprint", None)
-            errs = validate(f)
+            errs = validate(f) or (cvss.problems(f["cvss"]) if "cvss" in f else [])
             if errs:
                 invalid.append((name, i, errs))
                 continue
@@ -109,7 +110,7 @@ def merge_into(primary, other):
             for v in other[key]:
                 if v not in vals:
                     vals.append(v)
-    for key in ("impact", "reproduction", "fix"):
+    for key in ("impact", "reproduction", "fix", "cvss"):
         if not primary.get(key) and other.get(key):
             primary[key] = other[key]
     if other.get("evidence") and other["evidence"] not in (primary.get("evidence") or ""):
@@ -122,6 +123,10 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     for f in candidates:
         redact_finding(f)
         f["fingerprint"] = fingerprint(f, project)
+        if f.get("cvss"):  # the number is always computed here, never taken from the agent
+            f["cvss"] = {k: v for k, v in f["cvss"].items() if k not in ("score", "rating", "review")}
+            f["cvss"]["score"] = cvss.score(f["cvss"]["vector"])
+            f["cvss"]["rating"] = cvss.rating(f["cvss"]["score"])
 
     verdicts = [v for v in (verdicts or []) if isinstance(v, dict) and v.get("fingerprint")]
     kept, dropped = [], []
@@ -228,6 +233,7 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     final.sort(key=lambda f: (rank(f), f["locations"][0]["path"], f["locations"][0].get("start_line") or 0))
     for i, f in enumerate(final, 1):
         f["id"] = "AA-%03d" % i
+        flag_cvss_gap(f)
     for s in rules + scoped:
         if s["status"] == "active" and not s.pop("matched", False):
             s["status"] = "unmatched"
@@ -235,6 +241,14 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     if info is not None:
         info["suppressions"] = status + rules + scoped_status + scoped
     return final, dropped
+
+
+def flag_cvss_gap(f):
+    """Ask for a second look when the CVSS score and the severity word are two or more bands apart."""
+    c = f.get("cvss")
+    if c and cvss.band_gap(c["score"], f["severity"]) >= 2:
+        c["review"] = "CVSS %.1f is %s but the severity is %s; check the vector or the severity" % (
+            c["score"], c["rating"], f["severity"])
 
 
 def in_scope(scope, f):
@@ -332,7 +346,7 @@ def _drop(f, reason):
 def ordered(f):
     keys = ["id", "fingerprint", "rule_id", "title", "severity", "confidence", "area", "pack", "source",
             "tool", "cwe", "locations", "description", "impact", "reproduction", "fix", "evidence",
-            "references", "merged_from", "accepted_risk"]
+            "references", "cvss", "merged_from", "accepted_risk"]
     return {k: f[k] for k in keys if k in f}
 
 

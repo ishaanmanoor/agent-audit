@@ -69,6 +69,7 @@ Everything lands in `.security-audit/` in your project (the installer adds it to
 - `findings.json`: the same findings, one object per [schema/finding.json](schema/finding.json)
 - `recon.json`, `tools.json`, `raw/`: what was detected, which scanners ran, their raw output
 - `findings.sarif` (optional, `scripts/sarif.py`): for GitHub code scanning and other SARIF tools
+- CVSS v4.0: the agent can attach a vector and a justification per metric to a high or critical finding. `scripts/lib/cvss.py` validates it and computes the score (never the agent), the report shows it, and SARIF `security-severity` uses it. The severity word still ranks findings; a score two bands away from it is flagged for review.
 
 GitHub issues are only filed after you approve the list in chat, and the first run is a dry
 run that shows exactly what would be filed.

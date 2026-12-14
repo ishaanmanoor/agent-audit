@@ -22,6 +22,12 @@ LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note
 SECURITY_SEVERITY = {"critical": "9.5", "high": "8.0", "medium": "5.5", "low": "3.0"}
 
 
+def security_severity(f):
+    """The computed CVSS v4 score when the finding has a vector, else a fixed value for its severity word."""
+    c = f.get("cvss")
+    return "%.1f" % c["score"] if isinstance(c, dict) and isinstance(c.get("score"), (int, float)) else SECURITY_SEVERITY[f["severity"]]
+
+
 def version():
     meta = read_json(os.path.join(TOOLKIT_ROOT, ".claude-plugin", "plugin.json"), {})
     return meta.get("version", "0.0.0")
@@ -54,7 +60,7 @@ def text(f):
 
 def build(doc, max_severity="critical"):
     allowed = SEVERITIES[SEVERITIES.index(max_severity):]
-    rules, index, results = [], {}, []
+    rules, index, results, rule_severity = [], {}, [], {}
     skipped = {"no_file_location": 0, "above_max_severity": 0}
     for f in doc.get("findings", []):
         if f["severity"] not in allowed:
@@ -67,6 +73,7 @@ def build(doc, max_severity="critical"):
         rid = f["rule_id"]
         if rid not in index:
             index[rid] = len(rules)
+            rule_severity[rid] = f["severity"]
             tags = (["security", f["area"]] + ["external/cwe/" + c.lower() for c in f.get("cwe", [])]
                     + standards.tags(f.get("cwe")))
             rules.append({
@@ -74,13 +81,15 @@ def build(doc, max_severity="critical"):
                 "name": rid,
                 "shortDescription": {"text": redact(f["title"])},
                 "defaultConfiguration": {"level": LEVEL[f["severity"]]},
-                "properties": {"tags": tags, "security-severity": SECURITY_SEVERITY[f["severity"]]},
+                "properties": {"tags": tags, "security-severity": security_severity(f)},
             })
         else:
             # a rule's security-severity is its worst finding
             r = rules[index[rid]]
-            if float(SECURITY_SEVERITY[f["severity"]]) > float(r["properties"]["security-severity"]):
-                r["properties"]["security-severity"] = SECURITY_SEVERITY[f["severity"]]
+            if float(security_severity(f)) > float(r["properties"]["security-severity"]):
+                r["properties"]["security-severity"] = security_severity(f)
+            if SEVERITIES.index(f["severity"]) < SEVERITIES.index(rule_severity[rid]):
+                rule_severity[rid] = f["severity"]
                 r["defaultConfiguration"]["level"] = LEVEL[f["severity"]]
         results.append({
             "ruleId": rid,

@@ -248,6 +248,17 @@ Rules for candidates:
 - One problem per object. Same bug in five routes: five objects, or one with five locations
   if it is one shared root cause.
 
+### CVSS v4.0 vector (optional)
+
+For a confirmed or likely high or critical finding, add `"cvss": {"vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N", "justification": {"AV": "...", ...}}`.
+Give all eleven base metrics in the order AV, AC, AT, PR, UI, VC, VI, VA, SC, SI, SA, and one line
+per metric saying which code or fact decided it. Do not write a score: triage computes it from the
+vector and replaces anything you wrote, and a malformed vector is listed as INVALID for you to
+fix. Score the finding as it is in this project, with no threat or environmental metrics unless
+the owner gave you facts for them. The `severity` word stays your call and is what ranks findings.
+When the computed score and the severity are two bands apart, triage adds a `review` note to the
+finding: read the vector again, and change the vector or the severity, whichever was wrong.
+
 ### Large projects
 
 If the project is too big to read fully, prioritise in this order: auth and session code,
