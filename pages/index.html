@@ -1,67 +1,379 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-audit · open source by Ishaan Manoor</title>
-<meta name="description" content="A security review that runs inside the coding agent you already use.">
-<link rel="canonical" href="https://ishaanmanoor.github.io/agent-audit/">
-<meta property="og:title" content="agent-audit">
-<meta property="og:description" content="A security review that runs inside the coding agent you already use.">
-<meta property="og:url" content="https://ishaanmanoor.github.io/agent-audit/">
-<meta name="theme-color" content="#28634d">
-<link rel="icon" href="data:,">
-<style>:root{--bg:#fff;--panel:#eaf0e5;--ink:#0b0b0b;--mute:#4a4f47;--green:#28634d;--hair:#dfe2db;
---sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--sans)}
-a{color:var(--green)}a:focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:4px}
-.wrap{max-width:1080px;margin:0 auto;padding:0 clamp(20px,4vw,48px)}
-header.top{display:flex;justify-content:space-between;align-items:center;padding:20px 0;font-size:15px}
-header.top a{text-decoration:none;color:var(--ink)}header.top a:hover{color:var(--green)}
-.hero{padding:clamp(40px,9vw,110px) 0 clamp(32px,6vw,72px)}
-.hero img{width:72px;height:72px;border-radius:18px;margin-bottom:20px}
-.eyebrow{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--green);font-weight:600;margin:0 0 10px}
-h1{font-size:clamp(40px,7vw,76px);line-height:1.02;letter-spacing:-.03em;margin:0 0 18px}
-.tagline{font-size:clamp(21px,2.6vw,28px);line-height:1.3;margin:0 0 18px;max-width:30ch}
-.lede{color:var(--mute);max-width:62ch;margin:0 0 30px}
-.cta{display:flex;flex-wrap:wrap;gap:12px}
-.btn{display:inline-block;padding:12px 20px;border-radius:999px;border:1px solid var(--green);text-decoration:none;font-weight:600;font-size:15px}
-.btn.primary{background:var(--green);color:#fff}.btn:hover{filter:brightness(1.12)}
-.btn:not(.primary):hover{background:var(--panel)}
-pre{background:#0f1a15;color:#e7efe9;padding:18px 20px;border-radius:12px;overflow:auto;font:14px/1.6 var(--mono);margin:28px 0 0;max-width:640px}
-.features{background:var(--panel);padding:clamp(40px,7vw,80px) 0}
-h2{font-size:clamp(26px,3.4vw,36px);letter-spacing:-.02em;margin:0 0 28px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;list-style:none;padding:0;margin:0}
-.grid li{background:var(--bg);border:1px solid var(--hair);border-radius:14px;padding:22px}
-.grid h3{font-size:17px;margin:0 0 6px}.grid p{margin:0;color:var(--mute);font-size:15px}
-footer{padding:32px 0 48px;font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
-@media (prefers-reduced-motion:no-preference){.btn{transition:filter .15s,background .15s}}</style>
-</head>
-<body>
-<div class="wrap">
-<header class="top"><a href="https://ishaanmanoor.github.io/">&larr; Ishaan Manoor</a><a href="https://github.com/ishaanmanoor/agent-audit">GitHub</a></header>
-<main>
-<section class="hero">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>agent-audit: a security review that runs in your coding agent</title>
+    <meta
+      name="description"
+      content="Run a security review from inside Claude Code, Codex, Gemini CLI, Kimi Code or Cursor. Local scripts, no API keys, ranked findings, GitHub issues after you approve."
+    >
+    <link rel="canonical" href="https://ishaanmanoor.github.io/agent-audit/">
+    <style>
+      :root {
+        --paper: #f6f4ef;
+        --ink: #1b1a17;
+        --dim: #6b675e;
+        --rule: #d9d4c7;
+        --code: #ece8de;
+        --hit: #f3d9d2;
+        --ok: #dde8d6;
+        --red: #b3261e;
+        --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #151412;
+          --ink: #e9e5da;
+          --dim: #9a958a;
+          --rule: #2e2c27;
+          --code: #1e1d1a;
+          --hit: #3a201c;
+          --ok: #1f2b1c;
+          --red: #ef8a7f;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 17px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      main,
+      header,
+      footer {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 0 22px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        align-items: baseline;
+        padding-top: 28px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--rule);
+        font-family: var(--mono);
+        font-size: 14px;
+      }
+      header strong {
+        font-size: 16px;
+        margin-right: auto;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+        text-decoration-color: var(--dim);
+      }
+      a:hover {
+        text-decoration-color: var(--ink);
+      }
+      h1 {
+        font-size: 30px;
+        line-height: 1.25;
+        margin: 44px 0 14px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        font-family: var(--mono);
+        font-size: 13px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--dim);
+        margin: 56px 0 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--rule);
+      }
+      p {
+        margin: 0 0 14px;
+      }
+      .lede {
+        font-size: 19px;
+        color: var(--dim);
+      }
+      .lede b {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      code,
+      pre {
+        font-family: var(--mono);
+        font-size: 14px;
+      }
+      p code,
+      li code,
+      td code {
+        background: var(--code);
+        padding: 1px 5px;
+        border-radius: 3px;
+      }
+      pre {
+        background: var(--code);
+        padding: 14px 16px;
+        border-radius: 4px;
+        overflow-x: auto;
+        line-height: 1.55;
+        margin: 0 0 16px;
+      }
+      .c {
+        color: var(--dim);
+      }
+      .label {
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--dim);
+        margin: 22px 0 6px;
+      }
+      .src {
+        padding: 10px 0;
+      }
+      .src span {
+        display: block;
+        padding: 0 16px;
+      }
+      .src i {
+        font-style: normal;
+        color: var(--dim);
+        display: inline-block;
+        width: 2.4em;
+        user-select: none;
+      }
+      .src .bad {
+        background: var(--hit);
+      }
+      .src .good {
+        background: var(--ok);
+      }
+      .report {
+        border: 1px solid var(--rule);
+        border-left: 3px solid var(--red);
+        padding: 16px 18px 4px;
+        margin: 0 0 16px;
+        font-size: 15px;
+      }
+      .report h3 {
+        font-family: var(--mono);
+        font-size: 14px;
+        margin: 0 0 4px;
+      }
+      .report ul {
+        padding-left: 18px;
+        margin: 8px 0 12px;
+      }
+      .sev {
+        color: var(--red);
+        font-weight: 600;
+      }
+      ol.steps {
+        padding-left: 0;
+        list-style: none;
+        counter-reset: s;
+      }
+      ol.steps li {
+        counter-increment: s;
+        position: relative;
+        padding-left: 40px;
+        margin-bottom: 12px;
+      }
+      ol.steps li::before {
+        content: counter(s);
+        position: absolute;
+        left: 0;
+        top: 1px;
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--dim);
+        width: 26px;
+        text-align: right;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 15px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 7px 12px 7px 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      th {
+        font-weight: 500;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      td:first-child {
+        font-family: var(--mono);
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      ul.plain {
+        padding-left: 18px;
+      }
+      ul.plain li {
+        margin-bottom: 6px;
+      }
+      footer {
+        margin-top: 64px;
+        padding-top: 16px;
+        padding-bottom: 40px;
+        border-top: 1px solid var(--rule);
+        font-size: 14px;
+        color: var(--dim);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>agent-audit</strong>
+      <a href="https://github.com/ishaanmanoor/agent-audit">source</a>
+      <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/AUDIT.md">AUDIT.md</a>
+      <a href="https://ishaanmanoor.github.io/">Ishaan Manoor</a>
+    </header>
 
-<p class="eyebrow">Open source &middot; Python &middot; MIT</p>
-<h1>agent-audit</h1>
-<p class="tagline">A security review that runs inside the coding agent you already use.</p>
-<p class="lede">Open your project in Claude Code, Codex, Gemini CLI, Kimi Code or Cursor and say “run the security review”. The agent maps the stack, runs the scanners you have installed, reads the code for what scanners miss, ranks what it finds and, after you approve, files GitHub issues.</p>
-<div class="cta"><a class="btn primary" href="https://github.com/ishaanmanoor/agent-audit#claude-code">Install for Claude Code</a><a class="btn" href="https://github.com/ishaanmanoor/agent-audit">View on GitHub</a></div>
-<pre><code>claude plugin marketplace add ishaanmanoor/agent-audit
-claude plugin install agent-audit@agent-audit</code></pre>
-</section>
-</main>
-</div>
-<section class="features" aria-labelledby="f">
-<div class="wrap">
-<h2 id="f">What it does</h2>
-<ul class="grid"><li><h3>No API keys, no hosted service</h3><p>It is instructions plus local Python scripts. Your agent does the reading on your own plan.</p></li><li><h3>One audit, every agent</h3><p>The logic lives in one file. Each agent gets a thin adapter that points at it.</p></li><li><h3>Stack packs</h3><p>A core pack runs everywhere. Packs for Supabase, MCP servers, Node and Python web, and Rails load only when detected.</p></li><li><h3>Safe by default</h3><p>Live testing only touches targets you list. Production needs an explicit opt-in and a typed confirmation.</p></li><li><h3>Low noise</h3><p>Findings are scored on severity and confidence, duplicates merge, and reruns update existing issues.</p></li><li><h3>Useful output</h3><p>A ranked report, every entry point with its review status, JSON findings and optional SARIF for code scanning.</p></li></ul>
-</div>
-</section>
-<div class="wrap">
-<footer><span>Built by <a href="https://ishaanmanoor.github.io/">Ishaan Manoor</a></span><span><a href="https://github.com/ishaanmanoor/agent-audit">Source</a> &middot; <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/LICENSE">MIT license</a></span></footer>
-</div>
-</body>
+    <main>
+      <h1>A security review you run from the coding agent you already have open.</h1>
+      <p class="lede">
+        Works in <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Kimi Code</b> and
+        <b>Cursor</b>. It's a written procedure plus some local Python scripts, so there's no API
+        key, no account and nothing hosted. Your agent does the reading on the plan you already
+        pay for.
+      </p>
+
+      <h2>Install</h2>
+      <p class="label">Claude Code</p>
+      <pre>claude plugin marketplace add ishaanmanoor/agent-audit
+claude plugin install agent-audit@agent-audit</pre>
+      <p class="label">Codex, Gemini CLI, Kimi Code, Cursor</p>
+      <pre>git clone https://github.com/ishaanmanoor/agent-audit.git
+cd your-project
+python /path/to/agent-audit/scripts/install.py --agent codex   <span class="c"># or gemini, kimi, cursor, all</span></pre>
+      <p>
+        Then type “run the security review”. You need Python 3.9+ and git. If
+        <code>semgrep</code>, <code>gitleaks</code> or <code>osv-scanner</code> are installed it
+        uses them, and the report lists the ones that aren't.
+      </p>
+
+      <h2>The bugs scanners don't catch</h2>
+      <p>
+        This is from <code>tests/fixtures/node-web-app</code>, one of the apps with planted bugs
+        that the toolkit is tested against. Both handlers are behind <code>requireAuth</code> and
+        both use parameterized SQL, so a pattern scanner has nothing to flag.
+      </p>
+      <pre class="src"><span><i>8</i>router.get('/', async (req, res) =&gt; {</span><span class="good"><i>11</i>  'SELECT id, title, updated_at FROM notes WHERE owner_id = $1 …',</span><span><i>14</i>  res.json(rows);</span><span><i> </i></span><span><i>17</i>router.get('/:id', async (req, res) =&gt; {</span><span class="bad"><i>18</i>  const { rows } = await db.query('SELECT * FROM notes WHERE id = $1', [req.params.id]);</span><span><i>20</i>  res.json(rows[0]);</span></pre>
+      <p>
+        The list route filters by <code>owner_id</code>. The single-note route doesn't, so any
+        signed-in user can read anyone's note by changing the id. An agent reading both handlers
+        side by side notices. Here's roughly how it appears in the report (shortened):
+      </p>
+      <div class="report">
+        <h3>AA-001</h3>
+        <p><strong>Any signed-in user can read any note by id</strong></p>
+        <ul>
+          <li>Severity: <span class="sev">high</span>, confidence: confirmed, area: access-control</li>
+          <li>Rule: <code>core.authz.idor</code> · CWE-639</li>
+          <li>Location: <code>src/routes/notes.js:17-21</code></li>
+        </ul>
+        <p>
+          <strong>Fix:</strong> add <code>AND owner_id = $2</code> with <code>req.user.id</code>,
+          as the list and update routes already do.
+        </p>
+      </div>
+
+      <h2>What a run does</h2>
+      <ol class="steps">
+        <li>
+          <code>recon.py</code> works out the stack and lists every route, server action, RPC,
+          job and MCP tool it can find.
+        </li>
+        <li>
+          <code>scan.py</code> runs whichever scanners are installed. The packs that match your
+          stack are loaded (table below).
+        </li>
+        <li>
+          The agent reads the code behind each entry point, following <code>AUDIT.md</code> and
+          the pack checklists, and marks each one as reviewed.
+        </li>
+        <li>
+          <code>triage.py</code> merges duplicates, scores severity and confidence, and drops
+          noise with a written reason for each.
+        </li>
+        <li><code>report.py</code> writes <code>.security-audit/security-report.md</code>.</li>
+        <li>
+          If you ask, <code>file_issues.py</code> shows a dry run of the issues it would open, then
+          files exactly that plan once you approve. Reruns update and close issues instead of
+          duplicating them.
+        </li>
+      </ol>
+
+      <h2>Packs</h2>
+      <p><code>core</code> always runs. The rest load only when their stack shows up.</p>
+      <table>
+        <thead>
+          <tr><th>Pack</th><th>Loads when it sees</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>core</td><td>always: secrets, dependencies, injection, authz, logging, config</td></tr>
+          <tr><td>node-web</td><td>Express, Next.js, Fastify, Koa, Hono</td></tr>
+          <tr><td>python-web</td><td>FastAPI, Flask, Django, Starlette</td></tr>
+          <tr><td>ruby-rails</td><td>Rails</td></tr>
+          <tr><td>laravel</td><td><code>laravel/framework</code> or <code>artisan</code></td></tr>
+          <tr><td>graphql</td><td>Apollo Server, graphql-yoga, Strawberry, Graphene</td></tr>
+          <tr><td>browser</td><td>React, Vue, Svelte, Angular or a plain <code>index.html</code></td></tr>
+          <tr><td>oauth-oidc</td><td>openid-client, passport, next-auth, authlib, allauth, omniauth…</td></tr>
+          <tr><td>supabase</td><td>supabase-js or a <code>supabase/</code> folder</td></tr>
+          <tr><td>firebase</td><td>Firebase SDKs or rules files</td></tr>
+          <tr><td>hosted-backends</td><td>Appwrite, PocketBase, Convex, Neon, PlanetScale</td></tr>
+          <tr><td>sql-orm</td><td>SQL drivers, ORMs or migration folders</td></tr>
+          <tr><td>mongodb</td><td>MongoDB drivers, Mongoose, pymongo, motor</td></tr>
+          <tr><td>redis</td><td>Redis clients or <code>redis.conf</code></td></tr>
+          <tr><td>mcp-server</td><td>MCP SDKs</td></tr>
+          <tr><td>github-actions</td><td><code>.github/workflows</code></td></tr>
+          <tr><td>infrastructure</td><td>Dockerfile, Compose, Kubernetes, Terraform</td></tr>
+        </tbody>
+      </table>
+
+      <h2>What you get</h2>
+      <p>Everything goes in <code>.security-audit/</code>, which the installer adds to <code>.gitignore</code>.</p>
+      <ul class="plain">
+        <li><code>security-report.md</code>: ranked findings with impact, reproduction and fix</li>
+        <li><code>entry-points.json</code>: every entry point and whether it was reviewed</li>
+        <li><code>findings.json</code>: the same findings as JSON</li>
+        <li><code>findings.sarif</code>: optional, for GitHub code scanning</li>
+      </ul>
+
+      <h2>What it won't do on its own</h2>
+      <ul class="plain">
+        <li>File issues. It shows you the list first and waits for a yes.</li>
+        <li>
+          Send live requests. Probing is off unless you list targets in
+          <code>audit.config.yml</code>, and even then you get a dry run first.
+        </li>
+        <li>
+          Replace the agent in CI. The optional GitHub Actions workflow runs the scanners only, and
+          its report says so.
+        </li>
+      </ul>
+
+      <h2>How it's tested</h2>
+      <p>
+        19 fixture apps, each with planted bugs and safe code next to them that looks similar.
+        <code>tests/run_e2e.py</code> runs a real agent on a fixture and scores the report: missing
+        a planted bug fails, and so does flagging the safe code.
+      </p>
+    </main>
+
+    <footer>
+      MIT licensed ·
+      <a href="https://github.com/ishaanmanoor/agent-audit">github.com/ishaanmanoor/agent-audit</a>
+      · made by <a href="https://ishaanmanoor.github.io/">Ishaan Manoor</a>
+    </footer>
+  </body>
 </html>
