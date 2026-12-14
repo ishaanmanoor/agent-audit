@@ -138,8 +138,10 @@ Pinning: agent-audit is checked out at the commit in `AGENT_AUDIT_REF`, actions 
 SHAs, and gitleaks and osv-scanner downloads are checked against their published SHA-256.
 Review and bump these yourself.
 
-On a pull request the scan uses that branch's `audit.config.yml`, so a PR can widen `exclude` or
-add suppressions to hide its own findings. Treat config changes in PRs as security-relevant.
+On a pull request the scan uses the base branch's `audit.config.yml` (or none, if the base has
+none), never the PR's own, so a PR cannot widen `exclude` or add `suppress` or `accepted_risks`
+entries to hide its findings. Changes to the config only take effect once they are merged, so
+review them like code.
 On a public repository anyone signed in can download the artifact. gitleaks redacts secrets in it
 (the unredacted `raw/` folder is never uploaded), but the findings still describe weaknesses, so
 consider a private repository, a `workflow_dispatch`-only trigger, or deleting the upload step.

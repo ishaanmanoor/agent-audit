@@ -150,5 +150,81 @@ class Recorder:
         pass
 
 
+class AcceptedRisksTest(unittest.TestCase):
+    """accepted_risks: scope by rule and path instead of one fingerprint; drop, or lower the severity."""
+    setUp = SuppressTest.setUp
+    write = SuppressTest.write
+
+    def run_scoped(self, items, accepted_risks):
+        info = {}
+        final, dropped = triage.triage(self.project, copy.deepcopy(items), [], [], today=TODAY, info=info,
+                                       accepted_risks=accepted_risks)
+        accepted = [d for d in dropped if d.get("kind") == "accepted"]
+        return final, accepted, {s["index"]: s for s in info["suppressions"]}
+
+    def items(self):
+        return [cand("core.injection.sql", 10), cand("core.config.cors", 11, "config", "medium")]
+
+    def test_scope_by_rule_glob_drops_with_owner_and_expiry(self):
+        final, accepted, st = self.run_scoped(self.items(), [
+            {"rule_id": "core.injection.*", "path": "app.py", "reason": "Internal tool", "owner": "ops",
+             "expires": "2026-12-31"}])
+        self.assertEqual([f["rule_id"] for f in final], ["core.config.cors"])
+        self.assertEqual((accepted[0]["rule_id"], accepted[0]["owner"], accepted[0]["expires"]),
+                         ("core.injection.sql", "ops", "2026-12-31"))
+        self.assertEqual(st[0]["status"], "active")
+
+    def test_lower_to_keeps_the_finding_and_never_raises(self):
+        final, accepted, st = self.run_scoped(self.items(), [
+            {"rule_id": "core.injection.sql", "lower_to": "low", "reason": "Behind VPN", "owner": "ops"},
+            {"rule_id": "core.config.cors", "lower_to": "critical", "reason": "cannot raise"}])
+        by_rule = {f["rule_id"]: f for f in final}
+        self.assertEqual(by_rule["core.injection.sql"]["severity"], "low")
+        self.assertEqual(by_rule["core.injection.sql"]["accepted_risk"]["lowered_from"], "high")
+        self.assertEqual(by_rule["core.config.cors"]["severity"], "medium")
+        self.assertNotIn("accepted_risk", by_rule["core.config.cors"])
+        self.assertEqual(accepted, [])  # still open, so file_issues must not close its issue
+
+    def test_expired_is_ignored_and_reported(self):
+        final, accepted, st = self.run_scoped(self.items(), [
+            {"rule_id": "core.injection.sql", "lower_to": "low", "reason": "x", "expires": "2026-05-31"},
+            {"path": "app.py", "reason": "y", "expires": "2026-05-31"}])
+        self.assertEqual(len(final), 2)
+        self.assertEqual({f["severity"] for f in final}, {"high", "medium"})
+        self.assertEqual((st[0]["status"], st[1]["status"]), ("expired", "expired"))
+
+    def test_invalid_entries_apply_nothing(self):
+        final, _, st = self.run_scoped(self.items(), [
+            {"reason": "no scope"}, {"rule_id": "core.*", "lower_to": "minor", "reason": "x"},
+            {"rule_id": "core.*"}, {"rule_id": "core.*", "reason": "x", "expires": "soon"}, "text"])
+        self.assertEqual(len(final), 2)
+        self.assertEqual({s["status"] for s in st.values()}, {"invalid"})
+        self.assertIn("lower_to", st[1]["problem"])
+
+    def test_path_must_cover_every_location(self):
+        item = cand("core.injection.sql", 10)
+        item["locations"].append({"path": "other/db.py", "start_line": 3})
+        final, accepted, st = self.run_scoped([item], [{"path": "app.py", "reason": "x"}])
+        self.assertEqual((len(final), accepted), (1, []))
+        self.assertEqual(st[0]["status"], "unmatched")
+        final, accepted, _ = self.run_scoped([item], [{"path": "*.py", "reason": "x"}])
+        self.assertEqual((final, len(accepted)), ([], 1))
+
+    def test_unmatched_and_report(self):
+        final, accepted, st = self.run_scoped(self.items(), [
+            {"rule_id": "core.injection.sql", "lower_to": "low", "reason": "Behind VPN api_key=supersecretvalue1",
+             "owner": "ops"},
+            {"rule_id": "core.config.cors", "reason": "Public API"},
+            {"rule_id": "core.nothing.here", "reason": "old"}])
+        self.assertEqual(st[2]["status"], "unmatched")
+        doc = {"findings": final, "accepted": accepted, "suppressions": list(st.values()), "dropped": []}
+        text = report.render(self.project, doc, {}, [], "")
+        self.assertIn("lower severity set by `accepted_risks`", text)
+        self.assertIn("Behind VPN", text)
+        self.assertNotIn("supersecretvalue1", text)
+        self.assertIn("Public API", text)
+        self.assertIn("`accepted_risks` #2 `rule_id=core.nothing.here` matches no finding", text)
+
+
 if __name__ == "__main__":
     unittest.main()

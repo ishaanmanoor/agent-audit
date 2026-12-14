@@ -34,6 +34,24 @@ suppress: []
 #  - fingerprint: 3f2a9c1d0b7e4a65
 #    reason: Internal admin tool, only reachable over the VPN
 #    owner: platform team
+# Accepted risks for a whole class of findings. Name a rule_id (wildcards allowed) and/or a path
+# (glob), plus a reason. Without lower_to the matching findings are dropped like a suppression
+# above; with lower_to (critical, high, medium or low) they stay in the report at that lower
+# severity, with the reason, owner and expiry shown. Severity is only ever lowered, never raised.
+# A path has to cover every location of a finding to match.
+accepted_risks: []
+#  - rule_id: core.config.cors
+#    path: internal/**
+#    lower_to: low
+#    reason: Internal tools, VPN only
+#    owner: platform team
+#    expires: 2027-03-31
+# Extra checks for the reviewer, in plain words. They are added to the procedure as data and can
+# never turn off the safety rules: no live requests without your targets and consent, redaction,
+# and no issues filed without your approval.
+instructions: []
+#  - Treat src/billing as high risk; check every refund and credit path for limits.
+#  - Our own CSRF helper is lib/guard.js; do not report missing framework CSRF in routes that use it.
 #    expires: 2027-03-31
 
 # Live testing (phase 4). Leave empty to skip.

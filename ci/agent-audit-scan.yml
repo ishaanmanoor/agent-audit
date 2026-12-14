@@ -76,6 +76,17 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/osv-scanner"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      - name: Use the base branch's audit config on pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # The PR's own audit.config.yml could hide its findings (exclude, suppress, accepted_risks).
+          cd app
+          rm -f audit.config.yml audit.config.yaml
+          git show "origin/${BASE_REF}:audit.config.yml" > audit.config.yml 2>/dev/null || rm -f audit.config.yml
+          git show "origin/${BASE_REF}:audit.config.yaml" > audit.config.yaml 2>/dev/null || rm -f audit.config.yaml
+
       - name: Scan
         run: |
           python agent-audit/scripts/recon.py app

@@ -247,10 +247,20 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
     out += standards_section(fs)
 
     sups = findings_doc.get("suppressions", [])
-    if accepted or sups:
+    lowered = [f for f in fs if f.get("accepted_risk")]
+    if accepted or sups or lowered:
         out += ["## Accepted risks", ""]
+        if lowered:
+            out += ["Still in the findings above, at a lower severity set by `accepted_risks` in audit.config.yml.", "",
+                    "| Finding | Was | Now | Reason | Owner | Expires |", "|---|---|---|---|---|---|"]
+            for f in lowered:
+                a = f["accepted_risk"]
+                out.append("| %s %s | %s | %s | %s | %s | %s |" % (
+                    f["id"], esc(f["title"]), a["lowered_from"], f["severity"], esc(a["reason"]),
+                    esc(a.get("owner") or "-"), a.get("expires") or "never"))
+            out.append("")
         if accepted:
-            out += ["Left out of the findings above by `suppress` in audit.config.yml.", "",
+            out += ["Left out of the findings above by `suppress` or `accepted_risks` in audit.config.yml.", "",
                     "| Severity | Title | Location | Reason | Owner | Expires |", "|---|---|---|---|---|---|"]
             for a in accepted:
                 out.append("| %s | %s | `%s%s` | %s | %s | %s |" % (
@@ -258,12 +268,13 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
                     esc(a["reason"].split(":", 1)[-1].strip()), esc(a.get("owner") or "-"), a.get("expires") or "never"))
             out.append("")
         problems = {"expired": "expired, the finding is reported again",
-                    "unmatched": "matches no finding: fixed, or the code changed and the fingerprint moved",
+                    "unmatched": "matches no finding: fixed, or the code changed and the fingerprint or path moved",
                     "invalid": "not applied", "partial": "not applied"}
         for x in sups:
             if x.get("status") in problems:
-                out.append("- Suppression #%d `%s` %s%s%s" % (
-                    x["index"], x.get("fingerprint") or "?", problems[x["status"]],
+                what = " ".join("%s=%s" % kv for kv in sorted(x["scope"].items())) if x.get("scope") else x.get("fingerprint")
+                out.append("- `%s` #%d `%s` %s%s%s" % (
+                    x.get("list", "suppress"), x["index"], what or "?", problems[x["status"]],
                     " (expired %s)" % x["expires"] if x["status"] == "expired" else "",
                     ": %s" % x["problem"] if x.get("problem") else ""))
         if any(x.get("status") in problems for x in sups):
