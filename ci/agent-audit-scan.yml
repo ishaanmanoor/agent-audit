@@ -6,6 +6,9 @@
 #
 # It never files issues or advisories and holds no secrets. On a public repository anyone signed in
 # can download the artifact, so read the README section "CI (scanner-only)" before enabling it there.
+# Never trigger it from pull_request_target or workflow_run, and never give it secrets: it runs scripts and
+# rules from this checkout of agent-audit next to code the PR author controls. The github-actions pack's
+# workflow_audit.py flags a job set up that way.
 name: agent-audit scanners
 
 on:

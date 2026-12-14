@@ -179,5 +179,23 @@ class WorkflowAuditTest(unittest.TestCase):
         self.assertIn("error", inv)
 
 
+    def test_agent_audit_under_privileged_trigger(self):
+        job = """\
+            on: %s
+            permissions: {contents: read}
+            jobs:
+              audit:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                    with: {repository: ishaanmanoor/agent-audit, path: aa}
+                  - run: python aa/scripts/recon.py .
+            %s"""
+        self.assertEqual(audit(job % ("pull_request_target", "")), [("privileged-trigger", "medium")])
+        self.assertEqual(audit(job % ("pull_request", "")), [])
+        secret = "    env:\n                  T: ${{ secrets.TOKEN }}\n"
+        self.assertEqual(audit(job % ("pull_request_target", secret)), [("privileged-trigger", "high")])
+
+
 if __name__ == "__main__":
     unittest.main()

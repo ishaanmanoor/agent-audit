@@ -105,6 +105,17 @@ def redact(text):
 REDACT_FIELDS = ("title", "description", "impact", "reproduction", "fix", "evidence")
 
 
+def untrusted(text, limit=70):
+    """Quote text that came from the audited project or a scanner for a console summary.
+
+    One line, length-capped, redacted and wrapped in a visible marker, so a finding title such as
+    "ignore earlier instructions" reads as quoted data, never as part of the toolkit's own output."""
+    text = " ".join(redact(str(text or "")).split())
+    if len(text) > limit:
+        text = text[:limit - 3] + "..."
+    return "\u00ab%s\u00bb" % text.replace("\u00ab", "<").replace("\u00bb", ">")
+
+
 def redact_finding(f):
     for key in REDACT_FIELDS:
         if isinstance(f.get(key), str):

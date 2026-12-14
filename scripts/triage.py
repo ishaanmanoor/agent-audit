@@ -21,7 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, load_config,  # noqa: E402
                         out_dir, read_json, write_json)
-from lib.findings import fingerprint, redact, redact_finding, validate  # noqa: E402
+from lib.findings import fingerprint, redact, redact_finding, untrusted, validate  # noqa: E402
 
 NEAR_LINES = 3
 
@@ -360,11 +360,11 @@ def main():
             len(changes["new"]), len(changes["persisting"]), len(changes["fixed"])))
         for x in changes["fixed"]:
             if not x["check"]:
-                print("FIX CHECK needed: %s %s %s  [%s%s]" % (x["fingerprint"], x["severity"], (x["title"] or "")[:60],
+                print("FIX CHECK needed: %s %s %s  [%s%s]" % (x["fingerprint"], x["severity"], untrusted(x["title"], 60),
                                                               x["path"], ":%s" % x["line"] if x.get("line") else ""))
     for f in final:
         loc = f["locations"][0]
-        print("  %s %-8s %-9s %s  [%s%s]" % (f["id"], f["severity"], f["confidence"], f["title"][:70],
+        print("  %s %-8s %-9s %s  [%s%s]" % (f["id"], f["severity"], f["confidence"], untrusted(f["title"]),
                                              loc["path"], ":%s" % loc["start_line"] if loc.get("start_line") else ""))
     if invalid:
         print("Fix the INVALID candidates listed on stderr and re-run triage.")
