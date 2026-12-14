@@ -109,6 +109,21 @@ def is_agent(step):
     return isinstance(step.get("run"), str) and bool(AGENT_RUN.search(step["run"]))
 
 
+AGENT_AUDIT_RUN = re.compile(r"agent-audit|scripts/(?:recon|scan)\.py")
+
+
+def runs_agent_audit(steps):
+    """True when a job fetches agent-audit or runs its scripts."""
+    for step in steps:
+        uses = step.get("uses") if isinstance(step.get("uses"), str) else ""
+        with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+        if uses.startswith("actions/checkout") and "agent-audit" in str(with_.get("repository") or "").lower():
+            return True
+        if isinstance(step.get("run"), str) and AGENT_AUDIT_RUN.search(step["run"]):
+            return True
+    return False
+
+
 def scoped_write(perms):
     """True when the token can change code, pull requests or releases; None when the repo default applies."""
     if perms is None:
@@ -243,6 +258,18 @@ def audit(path, text):
                 "on the machine and persist on it.",
                 "Use GitHub-hosted runners for pull requests, or ephemeral, isolated self-hosted runners and "
                 "require approval for outside contributors.", "CWE-269", symbol=jname))
+
+        if trig & {"pull_request_target", "workflow_run"} and runs_agent_audit(steps):
+            out.append(finding(
+                "github-actions.agent-audit.privileged-trigger",
+                "Job %s runs agent-audit under %s" % (jname, "/".join(sorted(trig & {"pull_request_target", "workflow_run"}))),
+                "high" if has_secrets or can_write is not False else "medium", "likely", "config", path,
+                lines.find("agent-audit", start) or lines.find(jname + ":"),
+                "This trigger runs with the base repository's secrets and a write-capable token, even for pull "
+                "requests from forks, while agent-audit reads the fork's code. Text in that code can steer an AI "
+                "reviewer, and scanner config in it can run code.",
+                "Run agent-audit on pull_request (a fork gets a read-only token and no secrets) with "
+                "permissions: contents: read, and keep secrets out of the job.", "CWE-1427", symbol=jname))
 
         untrusted_checkout = None
         for i, step in enumerate(steps):
