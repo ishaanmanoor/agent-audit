@@ -67,13 +67,27 @@
     "cvss": {
       "type": "object",
       "required": ["vector"],
+      "additionalProperties": false,
       "description": "Optional CVSS v4.0 vector. triage validates it and computes score and rating itself; any score written here is replaced. The severity word stays what ranks findings.",
       "properties": {
         "vector": { "type": "string", "description": "Full vector, e.g. CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N" },
         "justification": {
           "type": "object",
-          "description": "One line per base metric (AV, AC, AT, PR, UI, VC, VI, VA, SC, SI, SA) saying why that value.",
-          "additionalProperties": { "type": "string", "maxLength": 300 }
+          "description": "One line per base metric saying why that value. Only the eleven base metric names are allowed as keys.",
+          "additionalProperties": false,
+          "properties": {
+            "AV": { "type": "string", "maxLength": 300 },
+            "AC": { "type": "string", "maxLength": 300 },
+            "AT": { "type": "string", "maxLength": 300 },
+            "PR": { "type": "string", "maxLength": 300 },
+            "UI": { "type": "string", "maxLength": 300 },
+            "VC": { "type": "string", "maxLength": 300 },
+            "VI": { "type": "string", "maxLength": 300 },
+            "VA": { "type": "string", "maxLength": 300 },
+            "SC": { "type": "string", "maxLength": 300 },
+            "SI": { "type": "string", "maxLength": 300 },
+            "SA": { "type": "string", "maxLength": 300 }
+          }
         },
         "score": { "type": "number", "description": "Computed by triage." },
         "rating": { "type": "string", "description": "Computed by triage: none, low, medium, high or critical." },

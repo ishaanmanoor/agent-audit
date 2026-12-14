@@ -113,6 +113,9 @@ class FindingTest(unittest.TestCase):
         self.assertEqual(validate(finding(cvss={"vector": BASE, "justification": {"AV": "Reachable over the internet"}})), [])
         self.assertTrue(validate(finding(cvss={"justification": {}})))   # vector is required
         self.assertTrue(validate(finding(cvss={"vector": BASE, "justification": {"AV": 3}})))
+        # keys are fixed, so free-form text can't ride in a key past redaction into the report
+        self.assertTrue(validate(finding(cvss={"vector": BASE, "justification": {"api_key=hunter2hunter2": "x"}})))
+        self.assertTrue(validate(finding(cvss={"vector": BASE, "extra": "x"})))
 
     def test_problems_name_the_defect(self):
         self.assertEqual(cvss.problems({"vector": BASE}), [])
