@@ -2,7 +2,7 @@
 
 - `AUDIT.md`: agent playbook, phases 1-6. `grep -n "^#" AUDIT.md`, then read one section.
 - `scripts/recon.py` (1): stack, pack pick, `entry_points`, `entries` (via `lib/coverage.py`). `RUN_STATE` + `fresh_run` = run-state guard (refuses committed `.security-audit/`, archives the previous run).
-- `scripts/scan.py` (2): semgrep, osv, gitleaks, pack scripts -> `.security-audit/candidates/`.
+- `scripts/scan.py` (2): semgrep, osv, gitleaks, codeql, pack scripts -> `.security-audit/candidates/`; `sbom.cdx.json` via `lib/sbom.py` (lockfile parsers, CycloneDX check).
 - `scripts/triage.py` (5): validate, fingerprint, merge, suppress, rank -> `findings.json`; `changes` compares with `previous/` (new, persisting, fixed + fix-check verdicts).
 - `scripts/report.py` (6a): `security-report.md`, `entry-points.json` (recon `entries` + reviewer `coverage.json`, merged in `lib/coverage.py`). `sarif.py`: SARIF. Both label findings with OWASP and CWE Top 25 categories from `lib/standards.py` (CWE lookup only, never changes severity). `file_issues.py`: issues and draft advisories (dry run unless `--apply`).
 - `scripts/probe.py` + `scripts/lib/live.py` (4): every live request goes through `LiveClient` (allowlist, budget, log).

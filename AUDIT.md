@@ -91,9 +91,12 @@ python3 AGENT_AUDIT_ROOT/scripts/scan.py <project>
 
 Runs semgrep (pack rules plus the registry rulesets in config; add `--offline` to skip the
 registry), gitleaks (with git history when the project is a git root), osv-scanner (or
-npm audit / pip-audit as fallbacks), and any scripts the loaded packs declare. It never
-installs anything. Results go to `candidates/scanners.json`, `candidates/pack-*.json`,
-`tools.json` and `raw/`.
+npm audit / pip-audit as fallbacks), CodeQL when its CLI is installed (`security-extended`
+queries, data flow across files; compiled languages only when the user passes `--codeql-build`; never add it yourself, since it
+runs the project's build), and
+any scripts the loaded packs declare. It never installs anything. Results go to
+`candidates/scanners.json`, `candidates/pack-*.json`, `tools.json` and `raw/`. It also writes
+`sbom.cdx.json`, a CycloneDX SBOM of the locked dependencies with OSV results linked.
 
 Tell the user which tools ran and which were missing, with the install command for each
 missing one. Offer to re-run phase 2 after they install, but don't wait: keep going.

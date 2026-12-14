@@ -154,7 +154,7 @@ def git_info(project):
 
 RUN_STATE = ["candidates", "raw", "verdicts.json", "findings.json", "security-report.md", "tools.json",
              "recon.json", "notes.md", "coverage.json", "entry-points.json", "requests.log", "issues-plan.json",
-             "issues-result.json", "live"]
+             "issues-result.json", "live", "sbom.cdx.json"]
 
 
 def fresh_run(project):

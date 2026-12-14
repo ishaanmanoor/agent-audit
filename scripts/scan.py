@@ -7,15 +7,19 @@ Writes .security-audit/candidates/scanners.json, candidates/pack-*.json, tools.j
 Never installs anything.
 """
 import argparse
+import datetime
 import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import miniyaml  # noqa: E402
+from lib import miniyaml, sbom  # noqa: E402
 from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, iter_files, load_config,  # noqa: E402
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
@@ -25,6 +29,7 @@ INSTALL_HINTS = {
     "gitleaks": "brew install gitleaks | winget install Gitleaks.Gitleaks | https://github.com/gitleaks/gitleaks/releases",
     "osv-scanner": "brew install osv-scanner | winget install Google.OSVScanner | go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest",
     "npm-audit": "comes with npm (https://nodejs.org)",
+    "codeql": "gh extension install github/gh-codeql | https://github.com/github/codeql-action/releases (CodeQL bundle)",
     "pip-audit": "pipx install pip-audit  (or: pip install pip-audit)",
 }
 
@@ -456,6 +461,134 @@ def pip_audit(project, raw_dir):
     return {"status": "ran", "findings": len(findings)}, findings
 
 
+# --- codeql ---
+
+# recon language -> CodeQL extractor, for languages CodeQL can analyse without building them
+CODEQL_NO_BUILD = {"JavaScript": "javascript-typescript", "TypeScript": "javascript-typescript", "Vue": "javascript-typescript",
+                   "Svelte": "javascript-typescript", "Python": "python", "Ruby": "ruby"}
+CODEQL_COMPILED = {"Go": "go", "Java": "java-kotlin", "Kotlin": "java-kotlin", "C#": "csharp", "Swift": "swift",
+                   "Rust": "rust"}
+CODEQL_LEVEL = {"error": "high", "warning": "medium", "note": "low"}
+
+
+def codeql_languages(recon_langs, builds):
+    """(langs to analyse, langs skipped). Compiled languages need a --codeql-build command."""
+    langs, skipped = [], []
+    for name in recon_langs or {}:
+        lang = CODEQL_NO_BUILD.get(name) or CODEQL_COMPILED.get(name)
+        if not lang or lang in langs:
+            continue
+        if lang in CODEQL_NO_BUILD.values() or (builds or {}).get(lang):
+            langs.append(lang)
+        elif lang not in skipped:
+            skipped.append(lang)
+    return langs, skipped
+
+
+def codeql_findings(sarif, project):
+    """Convert CodeQL SARIF to candidates with the same area and severity mapping as Semgrep."""
+    findings = []
+    for run in (sarif or {}).get("runs", []):
+        rules = {}
+        driver = (run.get("tool") or {}).get("driver") or {}
+        for ext in [driver] + list((run.get("tool") or {}).get("extensions") or []):
+            for r in ext.get("rules") or []:
+                rules[r.get("id")] = r
+        for res in run.get("results", []):
+            rid = res.get("ruleId") or (res.get("rule") or {}).get("id") or "unknown"
+            rule = rules.get(rid) or {}
+            props = rule.get("properties") or {}
+            tags = props.get("tags") or []
+            cwes = cwe_list({"cwe": [t.upper() for t in tags if "cwe-" in t.lower()]})
+            cwes = ["CWE-%d" % int(c.split("-")[1]) for c in cwes]
+            try:
+                score = float(props.get("security-severity"))
+            except (TypeError, ValueError):
+                score = None
+            level = res.get("level") or (rule.get("defaultConfiguration") or {}).get("level") or "warning"
+            sev = sev_from_cvss(score) if score else CODEQL_LEVEL.get(level, "medium")
+            conf = "likely" if str(props.get("precision", "")).lower() in ("high", "very-high") else "suspected"
+            loc = ((res.get("locations") or [{}])[0].get("physicalLocation") or {})
+            path = ((loc.get("artifactLocation") or {}).get("uri") or "").replace("\\", "/")
+            region = loc.get("region") or {}
+            start = region.get("startLine") or 1
+            if not path:
+                continue
+            src = read_text(os.path.join(project, path)).splitlines()
+            snippet = "\n".join(src[start - 1:(region.get("endLine") or start)])
+            msg = ((res.get("message") or {}).get("text") or rule.get("shortDescription", {}).get("text") or rid)
+            msg = re.sub(r"\[([^\]]*)\]\(\d+\)", r"\1", msg)  # drop SARIF placeholder links
+            steps = sum(len(tf.get("locations") or []) for cf in res.get("codeFlows") or []
+                        for tf in cf.get("threadFlows") or [])
+            f = {
+                "rule_id": ("codeql:" + rid).lower()[:120],
+                "title": short_title((rule.get("shortDescription") or {}).get("text") or msg),
+                "severity": sev,
+                "confidence": conf,
+                "area": area_for(cwes),
+                "pack": "core",
+                "source": "scanner",
+                "tool": "codeql",
+                "locations": [{"path": path, "start_line": start, "end_line": region.get("endLine") or start,
+                               "snippet": redact(snippet.strip())[:400]}],
+                "description": msg.strip(),
+                "evidence": "codeql query %s%s" % (rid, ", data flow of %d steps" % steps if steps else ""),
+            }
+            if cwes:
+                f["cwe"] = cwes
+            findings.append(f)
+    return findings
+
+
+def codeql(project, cfg, raw_dir, recon_langs, builds=None):
+    """builds: {lang: command} from --codeql-build only. A build runs the project's own code, so the command
+    must come from the operator, never from audit.config.yml, which a pull request can change."""
+    builds = builds or {}
+    ccfg = (cfg.get("scanners") or {}).get("codeql")
+    ccfg = ccfg if isinstance(ccfg, dict) else {"enabled": ccfg}
+    if ccfg.get("enabled") is False:
+        return {"status": "skipped", "note": "disabled by scanners.codeql"}, []
+    exe = which("codeql")
+    if not exe:
+        return None, []
+    langs, skipped = codeql_languages(recon_langs, builds)
+    note = "compiled languages skipped (pass --codeql-build LANG=CMD): %s" % ", ".join(skipped) if skipped else ""
+    if ccfg.get("build"):
+        note = "; ".join(x for x in (note, "ignored scanners.codeql.build from audit.config.yml: build commands "
+                                     "come only from --codeql-build") if x)
+    if not langs:
+        return {"status": "skipped", "note": note or "no language CodeQL supports"}, []
+    limit = int(ccfg.get("timeout_minutes") or 20) * 60
+    # databases go outside the project so the extractor never indexes them; they are rebuilt each run
+    db_root = tempfile.mkdtemp(prefix="agent-audit-codeql-")
+    findings, notes, build_secs = [], [note] if note else [], {}
+    for lang in langs:
+        db = os.path.join(db_root, lang)
+        cmd = [exe, "database", "create", db, "--language=" + lang, "--source-root=.", "--overwrite"]
+        build = builds.get(lang)
+        cmd += ["--command=" + build] if build else ["--build-mode=none"]
+        t0 = time.time()
+        code, out, err = run_cmd(cmd, project, limit)
+        build_secs[lang] = round(time.time() - t0, 1)
+        if code != 0:
+            notes.append("%s database failed: %s" % (lang, (err or out).strip()[-200:]))
+            continue
+        sarif_path = os.path.join(raw_dir, "codeql-%s.sarif" % lang)
+        code, out, err = run_cmd([exe, "database", "analyze", db, "codeql/%s-queries:codeql-suites/%s-security-extended.qls"
+                                  % (lang.split("-")[0], lang.split("-")[0]), "--format=sarif-latest",
+                                  "--output=" + sarif_path, "--download"], project, limit)
+        if code != 0:
+            notes.append("%s analysis failed: %s" % (lang, (err or out).strip()[-200:]))
+            continue
+        findings += codeql_findings(read_json(sarif_path, {}), project)
+    shutil.rmtree(db_root, ignore_errors=True)
+    status = {"status": "ran" if build_secs and len(notes) < len(langs) + bool(note) else "failed",
+              "findings": len(findings), "languages": langs, "database_seconds": build_secs}
+    if notes:
+        status["note"] = "; ".join(notes)
+    return status, findings
+
+
 # --- pack scripts ---
 
 def pack_scripts(project, packs, cand_dir):
@@ -475,12 +608,29 @@ def pack_scripts(project, packs, cand_dir):
     return statuses
 
 
+def write_sbom(project, cfg, od, raw_dir, osv_ran):
+    """sbom.cdx.json from the lockfiles, with OSV results when osv-scanner ran this time."""
+    osv_data = read_json(os.path.join(raw_dir, "osv-scanner.json"), None) if osv_ran else None
+    version = (read_json(os.path.join(TOOLKIT_ROOT, ".claude-plugin", "plugin.json"), {}) or {}).get("version", "")
+    bom, errors = sbom.build(project, osv_data, cfg.get("exclude"), version,
+                             datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+    write_json(os.path.join(od, "sbom.cdx.json"), bom)
+    print("SBOM: %d components, %d vulnerabilities -> %s%s" % (
+        len(bom["components"]), len(bom.get("vulnerabilities") or []), os.path.join(od, "sbom.cdx.json"),
+        "" if osv_ran else " (no osv-scanner run, so no vulnerabilities linked)"))
+    for e in errors:
+        eprint("SBOM: could not read %s" % e)
+
+
 def main():
     configure_stdout()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("project", nargs="?", default=".")
-    ap.add_argument("--only", help="comma list: semgrep,gitleaks,osv-scanner,npm-audit,pip-audit,packs")
+    ap.add_argument("--only", help="comma list: semgrep,gitleaks,osv-scanner,npm-audit,pip-audit,codeql,packs")
     ap.add_argument("--offline", action="store_true", help="skip Semgrep registry rulesets")
+    ap.add_argument("--codeql-build", action="append", default=[], metavar="LANG=CMD",
+                    help="let CodeQL build a compiled language with this command (runs the project's build; "
+                         "only for code you trust), e.g. go='go build ./...'")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     global PROJECT
@@ -527,6 +677,9 @@ def main():
             record("npm-audit", npm_audit(project, raw_dir))
         if want("pip-audit"):
             record("pip-audit", pip_audit(project, raw_dir))
+    if want("codeql"):
+        builds = dict(b.split("=", 1) for b in args.codeql_build if "=" in b)
+        record("codeql", codeql(project, cfg, raw_dir, recon.get("languages"), builds))
     if want("packs"):
         tools.extend(pack_scripts(project, packs, cand_dir))
 
@@ -540,6 +693,7 @@ def main():
         clean.append(f)
     write_json(os.path.join(cand_dir, "scanners.json"), clean)
     write_json(os.path.join(od, "tools.json"), tools)
+    write_sbom(project, cfg, od, raw_dir, osv_ran)
 
     print("Scanner results:")
     for t in tools:
