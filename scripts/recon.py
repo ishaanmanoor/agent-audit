@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import coverage, miniyaml  # noqa: E402
+from lib.findings import redact  # noqa: E402
 from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
                         iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
 
@@ -180,6 +181,23 @@ def fresh_run(project):
         os.replace(os.path.join(od, name), os.path.join(prev, name))
 
 
+MAX_INSTRUCTIONS, MAX_INSTRUCTION_CHARS = 20, 500
+
+
+def project_instructions(cfg):
+    """Extra checks the project asks for in audit.config.yml `instructions`, as redacted capped text.
+
+    They only reach the agent as data to apply on top of the procedure; no script reads them to change
+    what it does, so they cannot turn off redaction, consent for live requests or approval for issues."""
+    items = cfg.get("instructions") or []
+    if isinstance(items, str):
+        items = [items]
+    if not isinstance(items, list):
+        return []
+    texts = (" ".join(redact(str(x)).split()) for x in items if isinstance(x, (str, int, float)))
+    return [t[:MAX_INSTRUCTION_CHARS] for t in texts if t][:MAX_INSTRUCTIONS]
+
+
 def run(project, cfg):
     excludes = cfg.get("exclude") or []
     files = list(iter_files(project, excludes))
@@ -257,6 +275,7 @@ def run(project, cfg):
         "entries": entries[:coverage.MAX_ENTRIES],
         "entries_total": len(entries),
         "git": git_info(project),
+        "instructions": project_instructions(cfg),
         "packs": chosen,
         "packs_skipped": skipped,
         "dependencies": {k: len(v) for k, v in deps.items()},
@@ -274,6 +293,8 @@ def summary(r):
     if r["secrets"]["env_files"]:
         lines.append("Env files: %s (.env gitignored: %s)" % (", ".join(r["secrets"]["env_files"]), r["secrets"]["env_gitignored"]))
     lines.append("Entry points: %d found in %d files (pattern based; check for more)" % (r["entries_total"], len(r["entry_points"])))
+    if r["instructions"]:
+        lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
     lines.append("Packs loaded:")
     for p in r["packs"]:
         lines.append("  - %s: %s" % (p["name"], p["reason"]))

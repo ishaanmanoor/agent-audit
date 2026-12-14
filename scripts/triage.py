@@ -9,18 +9,21 @@ optional .security-audit/verdicts.json (agent review of earlier triage output:
 previous run that are gone). Writes .security-audit/findings.json, with a `changes` block
 comparing it to .security-audit/previous/findings.json when a previous run is archived.
 Config `suppress` entries (fingerprint, reason, optional owner and expires: YYYY-MM-DD) move
-matching findings to an accepted-risks list until they expire.
+matching findings to an accepted-risks list until they expire. Config `accepted_risks` entries
+(rule_id and/or path glob, reason, optional owner, expires and lower_to) do the same for a whole
+class of findings; with lower_to the finding stays in the report at that lower severity.
 """
 import argparse
 import datetime
+import fnmatch
 import glob
 import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, load_config,  # noqa: E402
-                        out_dir, read_json, write_json)
+from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, is_excluded,  # noqa: E402
+                        load_config, out_dir, read_json, write_json)
 from lib.findings import fingerprint, redact, redact_finding, untrusted, validate  # noqa: E402
 
 NEAR_LINES = 3
@@ -115,7 +118,7 @@ def merge_into(primary, other):
         del primary["merged_from"]
 
 
-def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
+def triage(project, candidates, suppress, verdicts=None, today=None, info=None, accepted_risks=None):
     for f in candidates:
         redact_finding(f)
         f["fingerprint"] = fingerprint(f, project)
@@ -190,6 +193,7 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
             f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
 
     rules, status = check_suppressions(suppress, today)
+    scoped, scoped_status = check_suppressions(accepted_risks, today, scoped=True)
     final = []
     for f in kept:
         # only the group's own fingerprint suppresses it: a fingerprint merged into a bigger finding
@@ -201,7 +205,17 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
                                                    "the whole finding" % (f["rule_id"], f["severity"], f["fingerprint"]))
         if hit:
             hit["matched"] = True
-        if hit and hit["status"] == "active":
+        else:
+            hit = next((s for s in scoped if in_scope(s["scope"], f)), None)
+            if hit:
+                hit["matched"] = True
+        if hit and hit["status"] == "active" and hit.get("lower_to"):
+            if SEVERITIES.index(hit["lower_to"]) > SEVERITIES.index(f["severity"]):
+                f["accepted_risk"] = {"reason": hit["reason"], "owner": hit.get("owner"),
+                                      "expires": hit.get("expires"), "lowered_from": f["severity"]}
+                f["severity"] = hit["lower_to"]
+            final.append(f)
+        elif hit and hit["status"] == "active":
             d = _drop(f, "accepted risk: %s" % hit["reason"])
             d.update(kind="accepted", severity=f["severity"], confidence=f["confidence"],
                      owner=hit.get("owner"), expires=hit.get("expires"))
@@ -214,45 +228,60 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None):
     final.sort(key=lambda f: (rank(f), f["locations"][0]["path"], f["locations"][0].get("start_line") or 0))
     for i, f in enumerate(final, 1):
         f["id"] = "AA-%03d" % i
-    for s in rules:
+    for s in rules + scoped:
         if s["status"] == "active" and not s.pop("matched", False):
             s["status"] = "unmatched"
         s.pop("matched", None)
     if info is not None:
-        info["suppressions"] = status + rules
+        info["suppressions"] = status + rules + scoped_status + scoped
     return final, dropped
 
 
-def check_suppressions(suppress, today=None):
-    """Split config suppress entries into usable rules and invalid ones, each with a status.
+def in_scope(scope, f):
+    """True when the finding's rule matches scope.rule_id and every location is under scope.path."""
+    if scope.get("rule_id") and not fnmatch.fnmatchcase(f["rule_id"], scope["rule_id"]):
+        return False
+    return not scope.get("path") or all(is_excluded(loc["path"], [scope["path"]]) for loc in f["locations"])
 
-    active: applies. expired: past its date, finding shows again. invalid: no fingerprint or
-    reason, or a bad date. Reasons and owners are redacted before they reach any output.
+
+def check_suppressions(suppress, today=None, scoped=False):
+    """Split config suppress (or, with scoped, accepted_risks) entries into usable rules and invalid ones.
+
+    active: applies. expired: past its date, finding shows again. invalid: no fingerprint (no rule_id
+    or path when scoped) or reason, or a bad date or lower_to. Reasons and owners are redacted before
+    they reach any output.
     """
     today = today or datetime.date.today()
+    name = "accepted_risks" if scoped else "suppress"
     rules, bad = [], []
     for i, s in enumerate(suppress or []):
         if not isinstance(s, dict):
-            bad.append({"index": i, "status": "invalid", "problem": "not a mapping"})
+            bad.append({"index": i, "list": name, "status": "invalid", "problem": "not a mapping"})
             continue
-        entry = {"index": i, "fingerprint": str(s.get("fingerprint") or "").strip(),
-                 "reason": redact(str(s.get("reason") or "").strip())}
+        entry = {"index": i, "list": name, "reason": redact(str(s.get("reason") or "").strip())}
         if s.get("owner"):
             entry["owner"] = redact(str(s["owner"]))
         problem = None
-        if not entry["fingerprint"]:
-            problem = "no fingerprint"
-        elif not entry["reason"]:
+        if scoped:
+            entry["scope"] = {k: str(s[k]).strip() for k in ("rule_id", "path") if s.get(k)}
+            if not entry["scope"]:
+                problem = "no scope; name a rule_id or a path"
+            elif s.get("lower_to") and s["lower_to"] not in SEVERITIES:
+                problem = "lower_to must be one of %s" % ", ".join(SEVERITIES)
+            elif s.get("lower_to"):
+                entry["lower_to"] = s["lower_to"]
+        else:
+            entry["fingerprint"] = str(s.get("fingerprint") or "").strip()
+            problem = None if entry["fingerprint"] else "no fingerprint"
+        if not problem and not entry["reason"]:
             problem = "no reason; say why this risk is accepted"
+        expires = None
         if s.get("expires"):
             entry["expires"] = str(s["expires"])
             try:
                 expires = datetime.date.fromisoformat(entry["expires"])
             except ValueError:
                 problem = problem or "expires must be YYYY-MM-DD"
-                expires = None
-        else:
-            expires = None
         if problem:
             entry.update(status="invalid", problem=problem)
             bad.append(entry)
@@ -303,7 +332,7 @@ def _drop(f, reason):
 def ordered(f):
     keys = ["id", "fingerprint", "rule_id", "title", "severity", "confidence", "area", "pack", "source",
             "tool", "cwe", "locations", "description", "impact", "reproduction", "fix", "evidence",
-            "references", "merged_from"]
+            "references", "merged_from", "accepted_risk"]
     return {k: f[k] for k in keys if k in f}
 
 
@@ -321,7 +350,8 @@ def main():
         eprint("INVALID %s[%s]: %s" % (name, idx, "; ".join(errs[:4])))
     verdicts = read_json(os.path.join(od, "verdicts.json"), [])
     info = {}
-    final, dropped = triage(project, candidates, cfg.get("suppress") or [], verdicts, info=info)
+    final, dropped = triage(project, candidates, cfg.get("suppress") or [], verdicts, info=info,
+                            accepted_risks=cfg.get("accepted_risks") or [])
     accepted = [d for d in dropped if d.get("kind") == "accepted"]
     dropped = [d for d in dropped if d.get("kind") != "accepted"]
     sup = info["suppressions"]

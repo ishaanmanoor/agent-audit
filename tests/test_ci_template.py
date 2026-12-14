@@ -36,6 +36,15 @@ class CiTemplateTest(unittest.TestCase):
     def test_downloads_are_checksum_verified(self):
         self.assertEqual(self.text.count("curl "), self.text.count("sha256sum -c"))
 
+    def test_pull_requests_use_the_base_branch_config(self):
+        step = self.text.split("Use the base branch's audit config", 1)[1].split("- name: Scan", 1)[0]
+        self.assertIn("if: github.event_name == 'pull_request'", step)
+        self.assertIn("BASE_REF: ${{ github.base_ref }}", step)
+        self.assertNotIn("${{", step.split("run: |", 1)[1])  # the ref goes through env, never into the script
+        self.assertIn('git show "origin/${BASE_REF}:audit.config.yml"', step)
+        self.assertIn("rm -f audit.config.yml audit.config.yaml", step)
+        self.assertLess(self.text.index("Use the base branch's"), self.text.index("python agent-audit/scripts/recon.py"))
+
     def test_raw_scanner_output_not_uploaded(self):
         upload = self.text.split("actions/upload-artifact", 1)[1]
         self.assertNotIn("raw", upload.split("path:", 1)[1])
