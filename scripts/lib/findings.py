@@ -21,7 +21,7 @@ def schema():
 # --- validation (the subset of JSON Schema that finding.json uses) ---
 
 _TYPES = {
-    "object": dict, "array": list, "string": str, "integer": int, "boolean": bool,
+    "object": dict, "array": list, "string": str, "integer": int, "number": (int, float), "boolean": bool,
 }
 
 
@@ -61,6 +61,8 @@ def validate(obj, node=None, path="$"):
                 errors += validate(val, props[key], "%s.%s" % (path, key))
             elif node.get("additionalProperties") is False:
                 errors.append("%s: unexpected field %s" % (path, key))
+            elif isinstance(node.get("additionalProperties"), dict):
+                errors += validate(val, node["additionalProperties"], "%s.%s" % (path, key))
     return errors
 
 
@@ -123,6 +125,9 @@ def redact_finding(f):
     for loc in f.get("locations", []):
         if isinstance(loc.get("snippet"), str):
             loc["snippet"] = redact(loc["snippet"])[:400]
+    just = f.get("cvss", {}).get("justification") if isinstance(f.get("cvss"), dict) else None
+    if isinstance(just, dict):
+        f["cvss"]["justification"] = {k: redact(v) for k, v in just.items() if isinstance(v, str)}
     return f
 
 

@@ -6,7 +6,7 @@
 - `scripts/triage.py` (5): validate, fingerprint, merge, suppress and scoped `accepted_risks` (drop or `lower_to`), rank -> `findings.json`; `changes` compares with `previous/` (new, persisting, fixed + fix-check verdicts).
 - `scripts/report.py` (6a): `security-report.md`, `entry-points.json` (recon `entries` + reviewer `coverage.json`, merged in `lib/coverage.py`). `sarif.py`: SARIF. Both label findings with OWASP and CWE Top 25 categories from `lib/standards.py` (CWE lookup only, never changes severity). `file_issues.py`: issues and draft advisories (dry run unless `--apply`).
 - `scripts/probe.py` + `scripts/lib/live.py` (4): every live request goes through `LiveClient` (allowlist, budget, log).
-- `scripts/lib/findings.py`: `validate` (schema), `redact`, `fingerprint`. Redaction runs on every finding written.
+- `scripts/lib/findings.py`: `validate` (schema), `redact`, `fingerprint`. `lib/cvss.py`: CVSS v4.0 vector parse and score (FIRST reference algorithm; `tests/test_cvss.py` holds FIRST's published examples); triage computes `cvss.score`, `sarif.py` uses it for `security-severity`. Redaction runs on every finding written.
 - `scripts/lib/common.py`: paths, config, `iter_files`, safe JSON IO (no writes through symlinks). `lib/miniyaml.py`: stdlib YAML subset.
 - `schema/finding.json`: finding contract; change with `lib/findings.py` and tests.
 - `packs/<name>/PACK.md`: front matter `detect` decides loading; body is the agent checklist. `checks/semgrep/*.yml` rules need `metadata.agent_audit` and `metadata.cwe` (`tests/test_standards.py` fails without it); `checks/*.py` print schema findings.

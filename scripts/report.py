@@ -226,6 +226,13 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
             out.append("- Severity: **%s**, confidence: **%s**, area: %s" % (f["severity"], f["confidence"], f["area"]))
             out.append("- Rule: `%s`%s" % (f["rule_id"], " (also: %s)" % ", ".join(f["merged_from"]) if f.get("merged_from") else ""))
             out.append("- Found by: %s%s" % (f.get("tool") or f["source"], ", pack %s" % f["pack"] if f.get("pack") else ""))
+            if f.get("cvss"):
+                c = f["cvss"]
+                out.append("- CVSS v4.0: %.1f %s (`%s`)" % (c["score"], c["rating"], c["vector"]))
+                if c.get("review"):
+                    out.append("  - **Review:** %s" % esc(c["review"]))
+                for metric, why in (c.get("justification") or {}).items():
+                    out.append("  - %s: %s" % (metric, esc(why)))
             if f.get("cwe"):
                 out.append("- CWE: %s" % ", ".join(f["cwe"]))
                 if standards_line(f):
