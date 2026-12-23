@@ -105,6 +105,26 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(final[0]["confidence"], "confirmed")
         self.assertEqual(len(dropped), 2)
 
+    def test_independent_check_is_marked_and_keeps_the_earlier_adjustment(self):
+        fp = self.fp_of(f())
+        first = {"fingerprint": fp, "verdict": "adjust", "severity": "critical", "reason": "admin session"}
+        check = {"fingerprint": fp, "verdict": "confirmed", "independent": True, "reason": "no guard found"}
+        final, _ = self.run_triage([f()], verdicts=[first, check])
+        self.assertEqual((final[0]["severity"], final[0]["independently_verified"]), ("critical", True))
+        self.assertIn("no guard found", final[0]["evidence"])
+        self.assertIn("admin session", final[0]["evidence"])
+
+    def test_a_candidate_cannot_mark_itself_verified(self):
+        final, _ = self.run_triage([f(independently_verified=True)])
+        self.assertNotIn("independently_verified", final[0])
+
+    def test_a_finding_rejected_on_verification_is_dropped_with_the_reason(self):
+        verdict = {"fingerprint": self.fp_of(f()), "verdict": "false-positive", "independent": True,
+                   "reason": "input is checked by the router"}
+        final, dropped = self.run_triage([f()], verdicts=[verdict])
+        self.assertEqual(final, [])
+        self.assertEqual(dropped[0]["reason"], "rejected on verification: input is checked by the router")
+
     def test_rank_and_ids(self):
         items = [f(sev="medium", line=1, path="a.js"), f(sev="critical", line=1, path="b.js"),
                  f(sev="high", conf="suspected", line=1, path="c.js"), f(sev="high", conf="confirmed", line=1, path="d.js")]

@@ -124,6 +124,7 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     """changes: recon.json "diff". Findings off the changed lines are dropped unless marked introduced."""
     for f in candidates:
         redact_finding(f)
+        f.pop("independently_verified", None)  # only a verdict sets it
         f["fingerprint"] = fingerprint(f, project)
         if f.get("cvss"):  # the number is always computed here, never taken from the agent
             f["cvss"] = {k: v for k, v in f["cvss"].items() if k not in ("score", "rating", "review")}
@@ -139,6 +140,7 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     # take a real finding next to it down with it. Scanner and pack-script repeats of the same hit go
     # too; agent and live findings only go when their own fingerprint is named.
     fp_reason = {v["fingerprint"]: v.get("reason", "") for v in verdicts if v.get("verdict") == "false-positive"}
+    refuted = {v["fingerprint"] for v in verdicts if v.get("verdict") == "false-positive" and v.get("independent") is True}
     named = [f for f in candidates if f["fingerprint"] in fp_reason]
     remaining = []
     for f in candidates:
@@ -154,7 +156,8 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     for f in named:
         if f["fingerprint"] not in seen:
             seen.add(f["fingerprint"])
-            dropped.append(_drop(f, "false positive: %s" % fp_reason[f["fingerprint"]]))
+            why = "rejected on verification" if f["fingerprint"] in refuted else "false positive"
+            dropped.append(_drop(f, "%s: %s" % (why, fp_reason[f["fingerprint"]])))
     candidates = remaining
 
     # best first, so the strongest report of a problem becomes the primary
@@ -188,18 +191,20 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
             aliases[id(target)] |= aliases[id(dup)]
             kept.remove(dup)
 
-    verdict_by_fp = {v["fingerprint"]: v for v in verdicts
-                     if v.get("verdict") not in ("false-positive", "duplicate", "introduced") + FIX_VERDICTS}
+    adjusting = [v for v in verdicts
+                 if v.get("verdict") not in ("false-positive", "duplicate", "introduced") + FIX_VERDICTS]
     for f in kept:
-        v = next((verdict_by_fp[a] for a in sorted(aliases[id(f)]) if a in verdict_by_fp), None)
-        if not v:
-            continue
-        if v.get("severity") in SEVERITIES:
-            f["severity"] = v["severity"]
-        if v.get("confidence") in CONFIDENCES:
-            f["confidence"] = v["confidence"]
-        if v.get("reason"):
-            f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
+        for v in adjusting:  # in file order, so a later check refines an earlier review
+            if v["fingerprint"] not in aliases[id(f)]:
+                continue
+            if v.get("severity") in SEVERITIES:
+                f["severity"] = v["severity"]
+            if v.get("confidence") in CONFIDENCES:
+                f["confidence"] = v["confidence"]
+            if v.get("independent") is True:
+                f["independently_verified"] = True
+            if v.get("reason"):
+                f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
 
     rules, status = check_suppressions(suppress, today)
     scoped, scoped_status = check_suppressions(accepted_risks, today, scoped=True)
@@ -352,7 +357,7 @@ def _drop(f, reason):
 def ordered(f):
     keys = ["id", "fingerprint", "rule_id", "title", "severity", "confidence", "area", "pack", "source",
             "tool", "cwe", "locations", "description", "impact", "reproduction", "fix", "evidence",
-            "references", "cvss", "merged_from", "accepted_risk"]
+            "references", "cvss", "merged_from", "accepted_risk", "independently_verified"]
     return {k: f[k] for k in keys if k in f}
 
 
@@ -421,6 +426,10 @@ def main():
         loc = f["locations"][0]
         print("  %s %-8s %-9s %s  [%s%s]" % (f["id"], f["severity"], f["confidence"], untrusted(f["title"]),
                                              loc["path"], ":%s" % loc["start_line"] if loc.get("start_line") else ""))
+    for f in final:
+        if f["severity"] in SEVERITIES[:2] and not f.get("independently_verified"):
+            print("VERIFY: %s %s %s is %s and has no independent check" % (f["id"], f["fingerprint"],
+                                                                        untrusted(f["title"], 60), f["severity"]))
     if invalid:
         print("Fix the INVALID candidates listed on stderr and re-run triage.")
         if args.strict:

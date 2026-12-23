@@ -112,6 +112,11 @@ class SuppressTest(unittest.TestCase):
         doc = {"findings": final, "accepted": accepted, "suppressions": list(st.values()), "dropped": []}
         text = report.render(self.project, doc, {}, [], "")
         self.assertIn("## Accepted risks", text)
+        high = [dict(final[0], id="AA-001", severity="high"),
+                dict(final[0], id="AA-002", severity="critical", independently_verified=True)]
+        text = report.render(self.project, dict(doc, findings=high), {}, [], "")
+        self.assertEqual([ln for ln in text.splitlines() if ln.startswith("- Independently verified")],
+                         ["- Independently verified: **no**", "- Independently verified: yes"])
         self.assertIn("VPN only", text)
         self.assertIn("matches no finding", text)
         issues = [{"number": 7, "state": "OPEN", "title": "t", "body": "<!-- agent-audit:fp=%s -->" % fp}]
