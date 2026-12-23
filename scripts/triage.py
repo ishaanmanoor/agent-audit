@@ -131,7 +131,9 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
             f["cvss"]["score"] = cvss.score(f["cvss"]["vector"])
             f["cvss"]["rating"] = cvss.rating(f["cvss"]["score"])
 
-    verdicts = [v for v in (verdicts or []) if isinstance(v, dict) and v.get("fingerprint")]
+    # reasons end up in evidence and dropped, and a reviewer quoting the code may quote a secret
+    verdicts = [dict(v, reason=redact(str(v.get("reason") or ""))) for v in (verdicts or [])
+                if isinstance(v, dict) and v.get("fingerprint")]
     kept, dropped = [], []
     introduced = {f["fingerprint"] for f in candidates if f.get("introduced_by_change")}
     introduced |= {v["fingerprint"] for v in verdicts if v.get("verdict") == "introduced"}
@@ -194,14 +196,16 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
     adjusting = [v for v in verdicts
                  if v.get("verdict") not in ("false-positive", "duplicate", "introduced") + FIX_VERDICTS]
     for f in kept:
-        for v in adjusting:  # in file order, so a later check refines an earlier review
+        # file order, so a later check refines an earlier review; the finding's own verdicts go last,
+        # so one aimed at a hit merged into it cannot override them
+        for v in sorted(adjusting, key=lambda v: v["fingerprint"] == f["fingerprint"]):
             if v["fingerprint"] not in aliases[id(f)]:
                 continue
             if v.get("severity") in SEVERITIES:
                 f["severity"] = v["severity"]
             if v.get("confidence") in CONFIDENCES:
                 f["confidence"] = v["confidence"]
-            if v.get("independent") is True:
+            if v.get("independent") is True and v["fingerprint"] == f["fingerprint"]:  # a check of this finding
                 f["independently_verified"] = True
             if v.get("reason"):
                 f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()

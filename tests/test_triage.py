@@ -125,6 +125,23 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(final, [])
         self.assertEqual(dropped[0]["reason"], "rejected on verification: input is checked by the router")
 
+    def test_checking_a_merged_hit_does_not_verify_the_primary(self):
+        primary = f(sev="critical", conf="confirmed")
+        hit = f(rule="semgrep:sql", src="scanner", tool="semgrep", sev="medium", line=11)
+        own = {"fingerprint": self.fp_of(primary), "verdict": "adjust", "severity": "critical", "reason": "mine"}
+        theirs = {"fingerprint": self.fp_of(hit), "verdict": "adjust", "severity": "low", "independent": True,
+                  "reason": "weak pattern"}
+        final, _ = self.run_triage([primary, hit], verdicts=[own, theirs])
+        self.assertEqual((len(final), final[0]["severity"]), (1, "critical"))
+        self.assertNotIn("independently_verified", final[0])
+
+    def test_secrets_in_verdict_reasons_are_redacted(self):
+        why = 'the guard is password = "supersecretvalue1"'
+        for verdict in ("confirmed", "false-positive"):
+            out = self.run_triage([f()], verdicts=[{"fingerprint": self.fp_of(f()), "verdict": verdict, "reason": why}])
+            self.assertIn("the guard is", str(out))
+            self.assertNotIn("supersecretvalue1", str(out))
+
     def test_rank_and_ids(self):
         items = [f(sev="medium", line=1, path="a.js"), f(sev="critical", line=1, path="b.js"),
                  f(sev="high", conf="suspected", line=1, path="c.js"), f(sev="high", conf="confirmed", line=1, path="d.js")]
