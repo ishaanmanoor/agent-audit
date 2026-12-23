@@ -139,7 +139,9 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
             return {"status": "skipped", "note": "no changed files to scan"}, []
         if sum(len(t) + 3 for t in targets) > 20000:  # Windows command line limit; triage still filters
             targets = ["."]
-        if not changes["dirty"]:  # semgrep compares commits, so it can't see uncommitted work
+        # semgrep compares commits, so it can't see uncommitted work; its base checkout is also a second
+        # work tree, where a conditional include in the repo config could switch on a filter
+        if not changes["dirty"] and not diff.has_includes(project):
             baseline = ["--baseline-commit", changes["base"]]
             env = diff.safe_env(project)
 
@@ -254,7 +256,7 @@ def gitleaks(project, cfg, raw_dir, git, changes=None):
             os.remove(report)
         cmd = [exe, run_mode, "--report-format", "json", "--report-path", report, "--redact=80",
                "--no-banner", "--exit-code", "0", "--log-level", "error"] + extra + ["."]
-        code, out, err = run_cmd(cmd, project, 900)
+        code, out, err = run_cmd(cmd, project, 900, env=diff.safe_env(project, filters=bool(changes)))
         found = read_json(report, None)
         if found is None:
             return {"status": "failed", "note": (err or out).strip()[-300:]}, []
@@ -641,15 +643,20 @@ def pack_scripts(project, packs, cand_dir):
 
 DEP_FILES = LOCKFILES | {name.lower() for name in MANIFEST_LOCKS} | {
     "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile", "packages.config",
-    "mix.exs", "pubspec.yaml", "setup.cfg"}
+    "mix.exs", "pubspec.yaml", "setup.cfg", "buildscript-gradle.lockfile", "verification-metadata.xml",
+    "deps.json", "renv.lock", "conan.lock", "cabal.project.freeze", "stack.yaml.lock", "conda-lock.yml"} | {
+    name.lower() for names in MANIFEST_LOCKS.values() for name in names}
 
 
 def is_dependency_file(path):
     base = os.path.basename(path).lower()
-    return base in DEP_FILES or bool(re.match(r"requirements.*\.(txt|in)$", base))
+    if base.endswith((".txt", ".in")):
+        folder = os.path.basename(os.path.dirname(path)).lower()
+        return "requirements" in base or folder == "requirements"
+    return base in DEP_FILES
 
 
-def only_new_advisories(result, base_result):
+def only_new_advisories(result, base_result, renames=None):
     """Keep the dependency findings with an advisory the base commit's manifests didn't already have."""
     status, found = result
     base_status, old = base_result
@@ -659,8 +666,16 @@ def only_new_advisories(result, base_result):
         status["note"] = "; ".join(filter(None, [status.get("note"), "could not scan the base commit, so "
                                                   "these include dependencies that were already there"]))
         old = []
-    known = {(f["locations"][0]["symbol"], i) for f in old for i in f["_advisories"]}
-    new = [f for f in found if any((f["locations"][0]["symbol"], i) not in known for i in f["_advisories"])]
+    def keys(f, path):
+        # "npm" and "?" stand for an advisory without an id, so compare those by name and version
+        return {(path, f["locations"][0]["symbol"], f["title"] if i in ("npm", "?") else i) for i in f["_advisories"]}
+
+    known = set().union(*(keys(f, f["locations"][0]["path"]) for f in old))
+    new = [f for f in found
+           if keys(f, (renames or {}).get(f["locations"][0]["path"], f["locations"][0]["path"])) - known]
+    if len(new) < len(found):
+        status["note"] = "; ".join(filter(None, [status.get("note"), "%d findings left out: already in the base"
+                                                  % (len(found) - len(new))]))
     for f in new:
         f["introduced_by_change"] = True  # a version bump need not touch the line the finding points at
     status["findings"] = len(new)
@@ -742,7 +757,7 @@ def main():
             result = scan_one(project, raw_dir)
             if not changes or result[0] is None:
                 return result
-            return only_new_advisories(result, scan_one(base_dir, base_raw))
+            return only_new_advisories(result, scan_one(base_dir, base_raw), changes.get("renames"))
 
         if skip_deps:
             if want("osv-scanner"):
