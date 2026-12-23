@@ -167,6 +167,12 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
     out.append("Project: `%s`%s  " % (os.path.basename(project.rstrip("/\\")), " at commit `%s`" % c if c else ""))
     out.append("Generated: %s by agent-audit" % findings_doc.get("generated_at", "?"))
     out.append("")
+    if findings_doc.get("diff"):
+        d = findings_doc["diff"]
+        out.append("> **Diff review.** Only what changed since %s (`%s`, %d files) was reviewed. Problems that "
+                   "were already there are not listed; this is not a clean bill of health for the project."
+                   % (esc(d["base_ref"]), d["base"][:10], d["files"]))
+        out.append("")
     if scanner_only(findings_doc):
         out.append("> **Scanner-only run.** No agent review or live testing was supplied, so these results come from "
                    "pattern scanners and dependency checks alone. Logic flaws such as broken access control are "

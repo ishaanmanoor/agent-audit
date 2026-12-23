@@ -1,0 +1,220 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "scripts")
+sys.path.insert(0, SCRIPTS)
+import scan  # noqa: E402
+import triage  # noqa: E402
+from lib import diff  # noqa: E402
+
+# Planted bugs for the scanner to find: written to a temp repo, never executed.
+OLD_APP = """import os
+
+def old_ping(host):
+    os.system("ping " + host)
+
+def check(user):
+    if not user.is_admin:
+        raise PermissionError
+    return True
+"""
+NEW_BUG = """
+def new_lookup(db, name):
+    return db.execute("SELECT * FROM users WHERE name = '%s'" % name)
+"""
+
+
+def git(project, *args):
+    subprocess.run(["git", "-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"] + list(args),
+                   check=True, capture_output=True)
+
+
+def write(project, path, text):
+    with open(os.path.join(project, path), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+
+
+def run(script, *args):
+    return subprocess.run([sys.executable, os.path.join(SCRIPTS, script)] + list(args),
+                          capture_output=True, text=True, encoding="utf-8")
+
+
+def finding(line, rule="core.injection.command", **extra):
+    return dict({"rule_id": rule, "title": "bug at %d" % line, "severity": "high", "confidence": "likely",
+                 "area": "injection", "source": "agent", "description": "planted for the test",
+                 "locations": [{"path": "app.py", "start_line": line}]}, **extra)
+
+
+@unittest.skipUnless(shutil.which("git"), "git not installed")
+class DiffModeTest(unittest.TestCase):
+    """A base commit with an old bug, and a branch that adds one bug and touches an unrelated file."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if sys.version_info >= (3, 10) \
+            else tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = self.tmp.name
+        git(self.p, "init", "-q")
+        git(self.p, "symbolic-ref", "HEAD", "refs/heads/main")
+        write(self.p, "app.py", OLD_APP)
+        write(self.p, "other.py", "X = 1\n")
+        write(self.p, "requirements.txt", "flask==2.0.0\n")
+        git(self.p, "add", "-A")
+        git(self.p, "commit", "-qm", "base")
+        git(self.p, "checkout", "-qb", "feature")
+        write(self.p, "app.py", OLD_APP + NEW_BUG)
+        write(self.p, "other.py", "X = 2\n")
+        git(self.p, "commit", "-qam", "change")
+
+    def out(self, name):
+        with open(os.path.join(self.p, ".security-audit", name), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_recon_records_changed_files_and_hunks_from_the_default_branch(self):
+        proc = run("recon.py", self.p, "--diff")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        d = self.out("recon.json")["diff"]
+        self.assertEqual((d["base_ref"], d["dirty"], d["deleted"]), ("main", False, []))
+        self.assertEqual(sorted(d["files"]), ["app.py", "other.py"])
+        self.assertTrue(diff.touches(d, {"path": "app.py", "start_line": 12}))
+        self.assertFalse(diff.touches(d, {"path": "app.py", "start_line": 4}))
+        self.assertFalse(diff.touches(d, {"path": "requirements.txt", "start_line": 1}))
+
+    def test_uncommitted_new_and_deleted_lines_are_part_of_the_change(self):
+        write(self.p, "app.py", OLD_APP.replace("    if not user.is_admin:\n        raise PermissionError\n", ""))
+        write(self.p, "new file.py", "a = 1\nb = 2\n")
+        os.remove(os.path.join(self.p, "other.py"))
+        d = diff.compute(self.p)
+        self.assertTrue(d["dirty"])
+        self.assertEqual(d["deleted"], ["other.py"])
+        self.assertTrue(diff.touches(d, {"path": "new file.py", "start_line": 2}))
+        self.assertTrue(diff.touches(d, {"path": "app.py", "start_line": 6, "end_line": 7}))  # the removed guard
+        self.assertFalse(diff.touches(d, {"path": "app.py", "start_line": 4}))
+
+    def test_a_bad_base_stops_before_the_previous_run_is_touched(self):
+        os.makedirs(os.path.join(self.p, ".security-audit"))
+        write(self.p, ".security-audit/findings.json", "{}")
+        for bad in ("nope", "--output=x"):
+            proc = run("recon.py", self.p, "--diff=" + bad)
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertTrue(os.path.isfile(os.path.join(self.p, ".security-audit", "findings.json")))
+
+    def test_reading_the_diff_does_not_run_the_repos_filters(self):
+        marker = os.path.join(self.p, "ran").replace("\\", "/")
+        write(self.p, ".gitattributes", "*.py filter=evil\n")
+        git(self.p, "config", "filter.evil.clean", "touch '%s'; cat" % marker)
+        write(self.p, "other.py", "X = 3\n")
+        diff.compute(self.p)
+        self.assertFalse(os.path.exists(marker))
+        self.assertIn("filter.evil.clean", diff.safe_env(self.p).values())
+
+    def test_an_oddly_named_filter_is_refused_not_run(self):
+        marker = os.path.join(self.p, "ran").replace("\\", "/")
+        write(self.p, ".gitattributes", "*.py filter=e\x0cvil\n")
+        git(self.p, "config", "filter.e\x0cvil.clean", "touch '%s'; cat" % marker)
+        write(self.p, "other.py", "X = 3\n")
+        with self.assertRaises(diff.DiffError):
+            diff.compute(self.p)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_gitattributes_cannot_hide_changed_lines(self):
+        write(self.p, ".gitattributes", "app.py -diff\n")
+        git(self.p, "add", "-A")
+        git(self.p, "commit", "-qm", "hide")
+        d = diff.compute(self.p)
+        self.assertTrue(diff.touches(d, {"path": "app.py", "start_line": 12}))
+        self.assertFalse(diff.touches(d, {"path": "app.py", "start_line": 4}))
+
+    def test_only_an_exact_rename_has_no_changed_lines(self):
+        git(self.p, "mv", "requirements.txt", "reqs.txt")
+        os.chmod(os.path.join(self.p, "reqs.txt"), 0o644)
+        self.assertEqual(diff.compute(self.p)["files"]["reqs.txt"], [])
+
+    def test_triage_reports_only_what_the_change_introduced(self):
+        self.assertEqual(run("recon.py", self.p, "--diff", "main").returncode, 0)
+        os.makedirs(os.path.join(self.p, ".security-audit", "candidates"))
+        old, new = finding(4), finding(12, "core.injection.sql")
+        reachable = finding(7, "core.access.missing", area="access-control", introduced_by_change=True)
+        write(self.p, ".security-audit/candidates/agent.json", json.dumps([old, new, reachable]))
+        proc = run("triage.py", self.p)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = self.out("findings.json")
+        self.assertEqual(sorted(f["locations"][0]["start_line"] for f in doc["findings"]), [7, 12])
+        self.assertEqual([(d["line"], d["reason"]) for d in doc["dropped"]], [(4, "outside the diff")])
+        self.assertEqual(doc["diff"]["base_ref"], "main")
+        self.assertNotIn("changes", doc)  # no run comparison: the diff run only covers part of the project
+        self.assertEqual(run("report.py", self.p).returncode, 0)
+        with open(os.path.join(self.p, ".security-audit", "security-report.md"), encoding="utf-8") as fh:
+            self.assertIn("**Diff review.**", fh.read())
+
+        fp = doc["dropped"][0]["fingerprint"]
+        final, _ = triage.triage(self.p, [finding(4)], [], [{"fingerprint": fp, "verdict": "introduced"}],
+                                 changes=self.out("recon.json")["diff"])
+        self.assertEqual(len(final), 1)
+
+    def test_unchanged_manifests_skip_the_dependency_scan(self):
+        self.assertEqual(run("recon.py", self.p, "--diff").returncode, 0)
+        proc = run("scan.py", self.p, "--only", "osv-scanner,npm-audit,pip-audit")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual([(t["name"], t["status"]) for t in self.out("tools.json")], [("osv-scanner", "skipped")])
+
+    def test_only_advisories_the_base_did_not_have_are_kept(self):
+        def dep(name, ids):
+            return scan.dep_finding("osv-scanner", "PyPI", name, "1", "high", ids, [], "requirements.txt")
+
+        status, new = scan.only_new_advisories(
+            ({"status": "ran", "findings": 3}, [dep("flask", ["A"]), dep("jinja2", ["B", "C"]), dep("new", ["D"])]),
+            ({"status": "ran"}, [dep("flask", ["A"]), dep("jinja2", ["B"])]))
+        self.assertEqual([f["locations"][0]["symbol"] for f in new], ["PyPI:jinja2", "PyPI:new"])
+        self.assertEqual(status["findings"], 2)
+        self.assertTrue(all(f["introduced_by_change"] for f in new))
+        status, new = scan.only_new_advisories(({"status": "ran"}, [dep("flask", ["A"])]), ({"status": "failed"}, []))
+        self.assertEqual(len(new), 1)  # can't compare: report rather than hide
+        self.assertIn("base", status["note"])
+        with tempfile.TemporaryDirectory() as dest:
+            write(self.p, "requirements.txt", "flask==3.0.0\n")
+            diff.export_base(self.p, "main", scan.is_dependency_file, dest)
+            self.assertEqual(os.listdir(dest), ["requirements.txt"])
+            with open(os.path.join(dest, "requirements.txt"), encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "flask==2.0.0\n")
+
+    def test_semgrep_scans_changed_files_against_the_base_commit(self):
+        changes = diff.compute(self.p)
+        with mock.patch.object(scan, "which", return_value="semgrep"), \
+                mock.patch.object(scan, "run_cmd", return_value=(0, '{"results": []}', "")) as cmd:
+            scan.semgrep(self.p, ["core"], {}, self.p, True, changes)
+            args = cmd.call_args[0][0]
+            self.assertEqual(args[args.index("--baseline-commit") + 1], changes["base"])
+            self.assertEqual(args[args.index("--") + 1:], ["app.py", "other.py"])
+            scan.semgrep(self.p, ["core"], {}, self.p, True, dict(changes, dirty=True))
+            self.assertNotIn("--baseline-commit", cmd.call_args[0][0])
+
+    def test_gitleaks_scans_the_commit_range(self):
+        changes = diff.compute(self.p)
+        seen = []
+
+        def fake(cmd, cwd, timeout):
+            seen.append(cmd)
+            with open(cmd[cmd.index("--report-path") + 1], "w", encoding="utf-8") as fh:
+                json.dump([{"RuleID": "k", "File": "app.py", "StartLine": 1, "Commit": "c" * 40},
+                           ] if cmd[1] == "git" else [{"RuleID": "k", "File": "requirements.txt"}], fh)
+            return 0, "", ""
+
+        with mock.patch.object(scan, "which", return_value="gitleaks"), mock.patch.object(scan, "run_cmd", fake):
+            _, found = scan.gitleaks(self.p, {}, self.p, {"is_toplevel": True}, dict(changes, dirty=True))
+        self.assertIn("--log-opts=%s..HEAD" % changes["base"], seen[0])
+        self.assertEqual([c[1] for c in seen], ["git", "dir"])
+        self.assertEqual([(f["locations"][0]["path"], f.get("introduced_by_change")) for f in found],
+                         [("app.py", True)])  # the unchanged file's hit in the working tree is dropped
+
+
+if __name__ == "__main__":
+    unittest.main()

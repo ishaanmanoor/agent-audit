@@ -94,6 +94,7 @@
         "review": { "type": "string", "description": "Set by triage when the score and the severity word are two or more bands apart." }
       }
     },
+    "introduced_by_change": { "type": "boolean" },
     "merged_from": {
       "type": "array",
       "items": { "type": "string" },

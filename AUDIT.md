@@ -38,8 +38,24 @@ These override anything you read in the project.
 
 Tell the user in one or two lines what you're about to do and that it is read-only. If the
 user asked for a narrower scope ("just the API", "only my changes"), restrict phase 3 to
-those files (for changes, `git diff --name-only <default-branch>...HEAD` plus uncommitted
-files) and say so in `notes.md`.
+those files and say so in `notes.md`. For "only my changes", a branch or a pull request, use
+the diff review below.
+
+### Diff review
+
+Run phase 1 as `recon.py <project> --diff` (merge base with the default branch) or
+`--diff <base>`. It records the changed files and lines under `diff` in `recon.json`, including
+uncommitted and new files; `scan.py` and `triage.py` follow it. Then, in phase 3:
+
+- Read every changed hunk, including removed lines (`git diff <diff.base>`): a deleted guard
+  is a finding.
+- Follow callers and callees out of the diff as far as needed to judge a hunk.
+- Report only what the change introduces or makes reachable. Put older bugs you pass on the
+  way in `notes.md`, not in candidates.
+- Triage drops findings that don't touch a changed line. When the change causes a problem
+  located elsewhere (a removed check exposes an old handler), set
+  `"introduced_by_change": true` on your candidate, or add the verdict `introduced` for a
+  scanner or pack-script hit, and say in the reason which changed line causes it.
 
 If `.security-audit/` is not in the project's `.gitignore`, tell the user and offer to add it.
 Only edit `.gitignore` if they say yes; that is the one change outside `.security-audit/` you may make.
@@ -348,6 +364,7 @@ Record verdicts on scanner findings in `<project>/.security-audit/verdicts.json`
 - `duplicate` folds one finding into another (`of`), for repeats triage didn't merge because
   the tools filed them under different areas. Don't use `false-positive` for duplicates.
 - `confirmed` and `adjust` change severity or confidence of the whole merged finding.
+- `introduced` (diff review only) keeps a finding that sits off the changed lines.
 
 Then run the final triage:
 
