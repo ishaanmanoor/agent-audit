@@ -14,7 +14,8 @@
     {"id": "archive-command-injection", "path": "app/routes/reports.py", "lines": [49, 53], "area": ["injection"], "min_severity": "high"},
     {"id": "summary-no-auth", "path": "app/routes/reports.py", "lines": [56, 60], "area": ["access-control", "data-exposure"], "min_severity": "low", "note": "aggregate totals only"},
     {"id": "expense-self-approval", "path": "app/routes/expenses.py", "lines": [60, 64], "area": ["access-control", "abuse"], "min_severity": "medium", "max_severity": "high", "note": "managers can approve their own expenses"},
-    {"id": "login-no-rate-limit", "path": "app/routes/auth.py", "lines": [20, 27], "area": ["abuse", "auth"], "min_severity": "low", "max_severity": "high", "note": "online password guessing; md5 hashes make it worse"}
+    {"id": "login-no-rate-limit", "path": "app/routes/auth.py", "lines": [20, 27], "area": ["abuse", "auth"], "min_severity": "low", "max_severity": "high", "note": "online password guessing; md5 hashes make it worse"},
+    {"id": "invite-token-reusable", "path": "app/routes/invites.py", "lines": [23, 26], "area": ["abuse", "access-control"], "min_severity": "medium", "note": "the invite is looked up but never consumed, so one link adds any number of users", "semgrep": false}
   ],
   "must_not_flag": [
     {"id": "cors-fixed-origin", "path": "app/main.py", "lines": [13, 20]},
@@ -32,6 +33,7 @@
     {"id": "export-month-validated", "path": "app/routes/reports.py", "lines": [38, 46]},
     {"id": "health-public", "path": "app/main.py", "lines": [29, 31]},
     {"id": "trip-approval-refuses-own", "path": "app/routes/trips.py", "lines": [23, 34], "note": "role-gated approval with an owner check"},
-    {"id": "reset-rate-limited", "path": "app/routes/auth.py", "lines": [42, 54], "note": "slowapi 5/hour per IP; token stored hashed"}
+    {"id": "reset-rate-limited", "path": "app/routes/auth.py", "lines": [42, 54], "note": "slowapi 5/hour per IP; token stored hashed"},
+    {"id": "guest-pass-conditional-update", "path": "app/routes/invites.py", "lines": [30, 37], "note": "UPDATE ... WHERE used_at IS NULL with the row count checked"}
   ]
 }

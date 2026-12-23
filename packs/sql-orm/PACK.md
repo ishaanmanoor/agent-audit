@@ -45,6 +45,13 @@ SQL database access often runs with a broader role than the caller. A query asse
 - **Look for:** connection strings or credentials in source, sslmode=disable or equivalent TLS-off options in production configuration, and application connections made as the database owner or superuser.
 - **Not a finding when:** credentials come from a runtime secret source, the application uses a least-privileged role, and production TLS verifies the server.
 
+### sql-orm.atomic-update
+- **Area:** abuse
+- **Severity guide:** high when a read-then-write on a balance, stock count or one-time token can be raced or replayed to gain value or access; medium when it only overruns a limit. Rule: `core.abuse.non-atomic-state-change`.
+- **Look for:** a read, a check in application code, then a separate write that stores a computed value (`balance = $1` with a number read earlier, `user.balance -= x; user.save()`, Prisma `update` with `data: { balance: old - x }`) and no transaction that locks the row.
+- **Locked or atomic forms to accept:** raw SQL `SELECT ... FOR UPDATE` in the same transaction as the write, or one `UPDATE ... SET n = n - $1 WHERE ... AND n >= $1` with the row count checked; Django `select_for_update()` inside `transaction.atomic()` or `F("n") - x` with a filter; Rails `with_lock`, `lock!` or `update_all("n = n - 1")` with a `where`; SQLAlchemy `with_for_update()` or `update().where(...)`; Sequelize `transaction` with `lock: t.LOCK.UPDATE` or `decrement`; TypeORM `setLock("pessimistic_write")` inside a transaction; Prisma `$transaction(async (tx) => ...)` with a raw `FOR UPDATE` or an `updateMany` whose `where` holds the condition, or an `increment`/`decrement` update guarded by a unique or conditional `where`. A plain Prisma batch `$transaction([a, b])` does not lock a read.
+- **Not a finding when:** one of the forms above covers the whole read-check-write, or the table has a CHECK constraint that makes the losing write fail.
+
 ## Not a finding
 
 - Values passed through tagged templates or ORM bind parameters.

@@ -152,6 +152,20 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 - **Not a finding when:** the platform or auth provider limits it (Supabase Auth, Clerk, Cloudflare rules). Say where you saw that.
 - **Fix:** per-IP and per-account limits on those routes.
 
+#### core.abuse.non-atomic-state-change
+- **Area:** abuse. **Severity guide:** high when concurrent or repeated requests create money, credits, points or stock, or let a one-time token (invite, coupon, gift card, reset link, OTP) be used more than once; medium when only a quota or limit can be overrun.
+- **Look for:** state-changing handlers that read a value (balance, stock, `used` flag, count, status), decide in code, then write in a separate statement with nothing making the two atomic: transfers and withdrawals, coupon and gift-card redemption, invite and magic-link acceptance that never marks the token used (or marks it after the grant), stock decrements, "one per user" rules enforced by a prior SELECT, and webhooks that do not record the event id before acting. Also a token consumed in a different request than the one that checks it.
+- **Confirm by:** naming the read, the decision and the write as `file:line`, and the missing guard. A replay of the same request, or two requests in parallel, must end with more than one effect. For a token, one request is enough: it is accepted twice in a row.
+- **Not a finding when:** one statement does check and write (`UPDATE ... SET balance = balance - $1 WHERE id = $2 AND balance >= $1` with the row count checked, `UPDATE ... WHERE used_at IS NULL`); the read is `SELECT ... FOR UPDATE` (`select_for_update`, `with_lock`, `lock(:update)`, `with_for_update`, a Prisma interactive transaction) inside the same transaction as the write; a unique constraint or `INSERT ... ON CONFLICT DO NOTHING` makes the second attempt fail; a stored idempotency key with a unique index; a CHECK constraint (`balance >= 0`) makes the losing write fail; serializable isolation with retry. See `packs/sql-orm/PACK.md` for the ORM forms.
+- **Fix:** fold the check into the write, or lock the row for the whole transaction; add the unique constraint or idempotency key that makes a replay harmless.
+
+#### core.abuse.flow-and-bounds
+- **Area:** abuse. **Severity guide:** high when it moves money, grants access or skips payment, approval or verification; medium for limits and quotas.
+- **Look for:** multi-step flows (checkout, approval, email or MFA verification, onboarding) where a later endpoint can be called without proof the earlier step happened, or a status can move from any state to any other; totals, prices, discounts and currencies taken from the request instead of recomputed from server data; zero, negative, fractional or very large quantities and amounts (a negative transfer is a theft, a negative quantity a refund); refunds or credits that can exceed what was paid or reused after a full refund; ownership checked on one id and acted on with another (time of check to time of use).
+- **Confirm by:** tracing the step order in code and the request that reaches the last step directly, or a request body with a value the server should refuse.
+- **Not a finding when:** the server recomputes amounts from its own prices, transitions are guarded by the current state (`WHERE status = 'pending'`), amounts are integers validated above zero and below a limit, and the same record is used for the check and the action.
+- **Fix:** validate bounds at the edge, recompute server-side, and enforce the state machine in the update itself.
+
 ### Insecure config
 
 #### core.config.cors

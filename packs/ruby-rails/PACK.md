@@ -34,7 +34,7 @@ Before reporting, check the full `before_action` chain (including concerns and s
 - **Area:** abuse
 - **Severity guide:** medium for bypassing a review or state transition; high when it grants money, access, or a privileged change.
 - **Look for:** approval paths that check only the reviewer role, state transitions that can be replayed, and financial limits that compare one request with a total but ignore prior completed actions.
-- **Not a finding when:** the actor is separated from the requester, transitions are limited to valid prior states, and cumulative amounts are checked inside a transaction or row lock.
+- **Not a finding when:** the actor is separated from the requester, transitions are limited to valid prior states, and cumulative amounts are checked inside a transaction or row lock (`with_lock`, `lock!`, or a conditional `update_all`). Read-check-write without one is `core.abuse.non-atomic-state-change`.
 - **Fix:** enforce actor separation and state/value invariants atomically where concurrent requests could otherwise bypass them.
 
 ### ruby-rails.injection.sql-interpolation
