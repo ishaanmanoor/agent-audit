@@ -2,6 +2,8 @@
 name: core
 description: Checks for any codebase - secrets, dependencies, injection, access control, auth, data exposure, abuse, insecure config.
 always: true
+scripts:
+  - checks/supply_chain.py
 ---
 
 # Core pack
@@ -100,6 +102,14 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 - **Area:** injection. **Severity guide:** high.
 - **Look for:** request objects passed straight into Mongo filters (`find(req.body)`, `{ password: req.body.password }` where the value can be `{"$ne": null}`), `$where`.
 - **Fix:** cast inputs to strings or validate with a schema.
+
+#### core.deps supply-chain risks
+- **Area:** dependencies. **Severity guide:** medium, low for a missing lockfile or an install script.
+- **Script:** `checks/supply_chain.py` (run by `scan.py`): `core.deps.unpinned-source`, `.lockfile`, `.install-script`, `.lookalike-name`, `.confusion`.
+- **Look for:** what the script reports, plus the same in ecosystems it does not read (it covers npm and Python).
+- **Offline only:** package age and maintainer changes need registry lookups that would send dependency names, possibly private ones, to a third party, so there is no online mode. Staleness and install scripts are read from `package-lock.json` only.
+- **Confirm by:** for a name hit, check the package's publisher and repository; for confusion, whether the name is private and which registry CI and Docker builds use.
+- **Not a finding when:** the registry is pinned outside the repo (CI settings, a global config), the look-alike is the intended package, or the package is a library that leaves locking to its users.
 
 ### Access control and auth
 

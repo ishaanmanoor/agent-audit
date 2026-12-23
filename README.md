@@ -192,7 +192,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [sql-orm](packs/sql-orm/PACK.md) | SQL drivers, ORM packages or migration folders | SQL parameterization, identifier allowlists, tenant scope, mass assignment, PostgreSQL policies and grants, database TLS and roles |
 | [mongodb](packs/mongodb/PACK.md) | MongoDB drivers, Mongoose, pymongo or motor | operator injection, filter validation, ownership, projection, document updates, credentials and TLS |
 | [redis](packs/redis/PACK.md) | Redis clients or redis.conf | cache key isolation, Lua and key operations, cached values, connection security, session expiry |
-| [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config |
+| [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config, supply-chain risks in npm and Python manifests |
 | [firebase](packs/firebase/PACK.md) | Firebase SDKs, firebase.json or Firebase rules files | Firestore, Realtime Database and Storage rules, server credentials, callable and HTTP function authorization |
 | [node-web](packs/node-web/PACK.md) | Express, Next.js, Fastify, Koa, Hono | route auth, middleware order, server actions, CORS, cookies, headers |
 | [graphql](packs/graphql/PACK.md) | Apollo Server, graphql-yoga, Strawberry, Graphene | schema and resolver authorization, tenant scope, scalar/input handling, query cost, resolver sinks |

@@ -90,6 +90,8 @@ def near(a, b):
         return False
     if la.get("symbol") and la.get("symbol") == lb.get("symbol"):
         return True
+    if a["area"] == "dependencies" and la.get("symbol") and lb.get("symbol"):
+        return False  # neighbouring manifest lines are different packages
     if sa is None or sb is None:
         return False
     if same_tool:
