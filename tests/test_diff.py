@@ -1,4 +1,5 @@
 import json
+import json
 import os
 import shutil
 import subprocess
@@ -246,6 +247,16 @@ class DiffModeTest(unittest.TestCase):
             self.assertEqual(args[args.index("--") + 1:], ["app.py", "other.py"])
             scan.semgrep(self.p, ["core"], {}, self.p, True, dict(changes, dirty=True))
             self.assertNotIn("--baseline-commit", cmd.call_args[0][0])
+
+    @unittest.skipUnless(shutil.which("semgrep"), "Semgrep is needed")
+    def test_real_semgrep_reports_only_new_hits_when_committed(self):
+        for script, args in (("recon.py", ["--diff", "main"]), ("scan.py", ["--only", "semgrep", "--offline"])):
+            done = run(script, self.p, *args)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        with open(os.path.join(self.p, ".security-audit", "candidates", "scanners.json"), encoding="utf-8") as fh:
+            found = json.load(fh)
+        self.assertEqual([f["locations"][0]["start_line"] for f in found], [12], done.stdout)
+        self.assertTrue(found[0]["introduced_by_change"], done.stdout)  # set only if the baseline run worked
 
     def test_gitleaks_scans_the_commit_range(self):
         changes = diff.compute(self.p)
