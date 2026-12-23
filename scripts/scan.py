@@ -20,7 +20,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import diff, miniyaml, sbom  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, iter_files, load_config, SOURCE_EXTS,  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, inside, is_excluded,  # noqa: E402
+                        iter_files, load_config, SOURCE_EXTS,
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
 
@@ -450,7 +451,7 @@ def npm_audit(project, raw_dir):
     if not exe:
         return None, []
     locks = [p for p in glob.glob(os.path.join(project, "**", "package-lock.json"), recursive=True)
-             if "node_modules" not in p]
+             if "node_modules" not in p and inside(project, p)]
     if not locks:
         return {"status": "skipped", "note": "no package-lock.json"}, []
     findings = []
@@ -475,7 +476,7 @@ def pip_audit(project, raw_dir):
     if not exe:
         return None, []
     reqs = [p for p in glob.glob(os.path.join(project, "**", "requirements*.txt"), recursive=True)
-            if "node_modules" not in p and ".venv" not in p]
+            if "node_modules" not in p and ".venv" not in p and inside(project, p)]
     if not reqs:
         return {"status": "skipped", "note": "no requirements*.txt"}, []
     findings = []

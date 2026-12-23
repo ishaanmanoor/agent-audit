@@ -17,7 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from lib import miniyaml  # noqa: E402
-from lib.common import configure_stdout, out_dir, read_text, write_json  # noqa: E402
+from lib.common import configure_stdout, inside, out_dir, read_text, write_json  # noqa: E402
 
 # triggers that run with the base repo's secrets and a write-capable token, even for fork PRs
 PRIVILEGED = {"pull_request_target", "workflow_run", "issue_comment", "issues", "discussion", "discussion_comment"}
@@ -350,6 +350,8 @@ def main():
                    glob.glob(os.path.join(project, ".github", "workflows", "*.yaml")))
     findings, inventory = [], []
     for apath in files:
+        if not inside(project, apath):
+            continue
         rpath = os.path.relpath(apath, project).replace("\\", "/")
         f, inv = audit(rpath, read_text(apath))
         findings += f

@@ -120,6 +120,13 @@ def is_excluded(relpath, patterns, is_dir=False):
     return False
 
 
+def inside(project, path):
+    """False when path leads, through a link, to a file outside the project. The audited repo controls its
+    links, so following one would copy someone else's file into the report."""
+    root = os.path.join(os.path.normcase(os.path.realpath(project)), "")
+    return os.path.normcase(os.path.realpath(path)).startswith(root)
+
+
 def iter_files(project, excludes=None, source_only=False, max_bytes=1_000_000):
     """Yield (relpath, abspath) for project files, skipping excluded and oversized ones."""
     patterns = DEFAULT_EXCLUDES + list(excludes or [])
@@ -136,6 +143,8 @@ def iter_files(project, excludes=None, source_only=False, max_bytes=1_000_000):
                 if ext not in SOURCE_EXTS and not name.startswith(".env") and name != "Dockerfile":
                     continue
             apath = os.path.join(root, name)
+            if os.path.islink(apath) and not inside(project, apath):
+                continue
             try:
                 if os.path.getsize(apath) > max_bytes:
                     continue

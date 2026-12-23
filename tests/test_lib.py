@@ -2,12 +2,13 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from lib import miniyaml  # noqa: E402
-from lib.common import is_excluded  # noqa: E402
+from lib.common import is_excluded, iter_files  # noqa: E402
 from lib.findings import fingerprint, redact, untrusted, validate  # noqa: E402
 
 
@@ -86,6 +87,41 @@ class RedactTest(unittest.TestCase):
 
     def test_url_creds(self):
         self.assertEqual(redact("postgres://app:s3cretpw@db:5432/x"), "postgres://app:[redacted]@db:5432/x")
+
+
+class IterFilesTest(unittest.TestCase):
+    """A repo under audit can contain links; none may pull an outside file into the report."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = os.path.join(tmp.name, "project")
+        self.outside = os.path.join(tmp.name, "credentials")
+        os.makedirs(self.project)
+        for path in (self.outside, os.path.join(self.project, "app.py")):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+
+    def names(self):
+        return [r for r, _ in iter_files(self.project)]
+
+    def test_a_link_leaving_the_project_is_skipped(self):
+        # faked, so it runs where creating a symlink needs privileges (Windows)
+        leak = os.path.join(self.project, "leak.py")
+        with open(leak, "w", encoding="utf-8") as fh:
+            fh.write("x = 1\n")
+        real, islink = os.path.realpath, os.path.islink
+        with mock.patch.object(os.path, "islink", lambda p: p == leak or islink(p)), \
+                mock.patch.object(os.path, "realpath", lambda p: real(self.outside) if p == leak else real(p)):
+            self.assertEqual(self.names(), ["app.py"])
+
+    def test_real_symlinks(self):
+        try:
+            os.symlink(self.outside, os.path.join(self.project, "leak.py"))
+            os.symlink(os.path.join(self.project, "app.py"), os.path.join(self.project, "inside.py"))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks need privileges here")
+        self.assertEqual(self.names(), ["app.py", "inside.py"])
 
 
 class UntrustedTest(unittest.TestCase):
