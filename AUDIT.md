@@ -144,6 +144,16 @@ This is the part scanners can't do. Work through it in this order.
    For each insecure-default candidate, look for where production sets the value (Dockerfiles,
    compose, Kubernetes, Terraform, `.env.example`, platform config) before rating it; report it
    as likely only when nothing sets it, and drop it when the app refuses to start without it.
+   **Abuse and logic.** Scanners don't find these, so read for them. List the state-changing
+   flows that read then write money, credits, points, stock or a one-time token (transfers,
+   withdrawals, coupons, gift cards, invites, reset links, webhooks). For each, find what makes
+   the check and the write atomic: one conditional `UPDATE`, a row lock held in a transaction,
+   a unique constraint, or an idempotency key. No such thing means two parallel or repeated
+   requests both pass. Then check the order of steps in checkout, approval and verification
+   flows, and the bounds on every number: zero, negative, fractional, huge, or client-supplied
+   totals. Rules: `core.abuse.non-atomic-state-change`, `core.abuse.flow-and-bounds`, and the
+   ORM forms in `packs/sql-orm/PACK.md`. Report a race only when you can name the read, the
+   decision and the write, and the value or access gained.
 3. **Pack checks.** Go through every check in each loaded pack. Run any pack commands the
    PACK.md lists that `scan.py` did not already run.
 4. **Scanner findings.** For each critical, high or medium scanner finding in
@@ -167,7 +177,8 @@ Leave these out of findings (put real hardening advice in `notes.md` instead):
 
 - Denial of service and resource exhaustion, except missing rate limits on login, signup,
   password reset, OTP and endpoints that spend money.
-- Theoretical race conditions with no concrete impact.
+- Theoretical race conditions with no concrete impact. A race that creates money, credits or
+  stock, or reuses a one-time token, has one: report it.
 - Missing defence-in-depth with no exploit path on its own (missing CSP alone, missing audit
   logs).
 - Outdated dependencies with no published advisory.

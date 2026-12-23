@@ -18,6 +18,7 @@ app.use('/api/search', search);
 app.use('/api/admin', admin);
 app.use('/api/tools', tools);
 app.use('/api/users', users);
+app.use('/api/wallet', require('./routes/wallet'));
 
 app.use((err, req, res, next) => {
   console.error(err);
