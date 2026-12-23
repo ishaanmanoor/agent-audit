@@ -138,6 +138,50 @@ class DiffModeTest(unittest.TestCase):
         os.chmod(os.path.join(self.p, "reqs.txt"), 0o644)
         self.assertEqual(diff.compute(self.p)["files"]["reqs.txt"], [])
 
+    def test_a_partial_clone_cannot_run_commands_through_lazy_fetch(self):
+        marker = os.path.join(self.p, "fetched").replace("\\", "/")
+        blob = subprocess.run(["git", "-C", self.p, "rev-parse", "main:app.py"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        os.chmod(os.path.join(self.p, ".git", "objects", blob[:2], blob[2:]), 0o644)
+        os.remove(os.path.join(self.p, ".git", "objects", blob[:2], blob[2:]))
+        for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialclone", "origin"),
+                           ("remote.origin.promisor", "true"), ("protocol.ext.allow", "always"),
+                           ("remote.origin.url", "ext::sh -c touch%% %s" % marker)):
+            git(self.p, "config", key, value)
+        with self.assertRaises(diff.DiffError):
+            diff.compute(self.p, "main")
+        self.assertFalse(os.path.exists(marker))
+
+    def test_conditional_includes_in_the_repo_config_are_detected(self):
+        self.assertFalse(diff.has_includes(self.p))
+        git(self.p, "config", "includeIf.gitdir:**/worktrees/**.path", "extra")
+        self.assertTrue(diff.has_includes(self.p))
+
+    def test_a_path_that_is_not_utf8_stops_the_diff(self):
+        blob = subprocess.run(["git", "-C", self.p, "rev-parse", "HEAD:other.py"], capture_output=True,
+                              check=True).stdout.strip()
+        subprocess.run(["git", "-C", self.p, "update-index", "-z", "--index-info"], check=True,
+                       input=b"100644 " + blob + b"\tbad\xff.py\0")
+        git(self.p, "commit", "-qm", "odd name")
+        with self.assertRaises(diff.DiffError):
+            diff.compute(self.p, "HEAD")
+
+    def test_every_dependency_file_a_scanner_reads_opens_the_gate(self):
+        for path in ("pylock.toml", "bun.lockb", "dev-requirements.txt", "requirements/base.txt",
+                     "buildscript-gradle.lockfile", "renv.lock"):
+            self.assertTrue(scan.is_dependency_file(path), path)
+        self.assertFalse(scan.is_dependency_file("docs/notes.txt"))
+
+    def test_an_advisory_is_known_only_for_the_manifest_that_had_it(self):
+        def dep(path, ids, ver="1.0"):
+            return scan.dep_finding("npm-audit", "npm", "left-pad", ver, "high", ids, [], path)
+        old = ({"status": "ran"}, [dep("a/package.json", ["GHSA-1"]), dep("a/package.json", ["npm"])])
+        new = ({"status": "ran"}, [dep("moved/package.json", ["GHSA-1"]), dep("b/package.json", ["GHSA-1"]),
+                                   dep("a/package.json", ["npm"], "2.0")])
+        status, found = scan.only_new_advisories(new, old, {"moved/package.json": "a/package.json"})
+        self.assertEqual([f["locations"][0]["path"] for f in found], ["b/package.json", "a/package.json"])
+        self.assertIn("already in the base", status["note"])
+
     def test_triage_reports_only_what_the_change_introduced(self):
         self.assertEqual(run("recon.py", self.p, "--diff", "main").returncode, 0)
         os.makedirs(os.path.join(self.p, ".security-audit", "candidates"))
@@ -199,10 +243,11 @@ class DiffModeTest(unittest.TestCase):
 
     def test_gitleaks_scans_the_commit_range(self):
         changes = diff.compute(self.p)
-        seen = []
+        seen, envs = [], []
 
-        def fake(cmd, cwd, timeout):
+        def fake(cmd, cwd, timeout, env=None):
             seen.append(cmd)
+            envs.append(env)
             with open(cmd[cmd.index("--report-path") + 1], "w", encoding="utf-8") as fh:
                 json.dump([{"RuleID": "k", "File": "app.py", "StartLine": 1, "Commit": "c" * 40},
                            ] if cmd[1] == "git" else [{"RuleID": "k", "File": "requirements.txt"}], fh)
@@ -211,6 +256,7 @@ class DiffModeTest(unittest.TestCase):
         with mock.patch.object(scan, "which", return_value="gitleaks"), mock.patch.object(scan, "run_cmd", fake):
             _, found = scan.gitleaks(self.p, {}, self.p, {"is_toplevel": True}, dict(changes, dirty=True))
         self.assertIn("--log-opts=%s..HEAD" % changes["base"], seen[0])
+        self.assertEqual({e["GIT_ALLOW_PROTOCOL"] for e in envs}, {"none"})  # git log -p must not fetch
         self.assertEqual([c[1] for c in seen], ["git", "dir"])
         self.assertEqual([(f["locations"][0]["path"], f.get("introduced_by_change")) for f in found],
                          [("app.py", True)])  # the unchanged file's hit in the working tree is dropped

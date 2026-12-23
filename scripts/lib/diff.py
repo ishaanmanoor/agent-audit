@@ -18,12 +18,18 @@ class DiffError(RuntimeError):
     pass
 
 
+def _no_fetch(env=None):
+    """A partial clone fetches missing objects on demand, through a remote the repo's config picks
+    (ext:: runs a command). Allow no transport at all; this overrides every protocol.*.allow."""
+    return dict(env or os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="none")
+
+
 def _git(git, project, args, config=()):
     cmd = [git] + GIT_SAFE_ARGS + ["-c", "core.quotepath=false"]
     for key, value in config:
         cmd += ["-c", "%s=%s" % (key, value)]
     try:
-        p = subprocess.run(cmd + ["-C", project] + list(args), capture_output=True, timeout=120)
+        p = subprocess.run(cmd + ["-C", project] + list(args), capture_output=True, timeout=120, env=_no_fetch())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DiffError("git %s failed: %s" % (args[0], exc))
     return p.returncode, p.stdout.decode("utf-8", "replace")
@@ -40,15 +46,24 @@ def _no_filters(git, project):
             for k, v in (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false"))]
 
 
-def safe_env(project):
-    """Environment for other tools that run git inside the project (semgrep --baseline-commit)."""
+def safe_env(project, filters=True):
+    """Environment for other tools that run git inside the project (semgrep, gitleaks)."""
     git = safe_which("git", project)
-    config = [("core.fsmonitor", "false"), ("core.hooksPath", os.devnull), ("diff.ignoreSubmodules", "dirty")]
-    config += _no_filters(git, project) if git else []
-    env = dict(os.environ, GIT_CONFIG_COUNT=str(len(config)))
+    config = [("core.fsmonitor", "false"), ("core.hooksPath", os.devnull), ("diff.ignoreSubmodules", "dirty"),
+              ("log.showSignature", "false")]  # would run the repo's gpg.program
+    config += _no_filters(git, project) if git and filters else []  # only work tree reads run filters
+    env = _no_fetch(dict(os.environ, GIT_CONFIG_COUNT=str(len(config))))
     for i, (key, value) in enumerate(config):
         env["GIT_CONFIG_KEY_%d" % i], env["GIT_CONFIG_VALUE_%d" % i] = key, value
     return env
+
+
+def has_includes(project):
+    """True when the repo config pulls in other files. A conditional include can apply in another work
+    tree (semgrep checks the base out in one) and add filters that safe_env never saw."""
+    git = safe_which("git", project)
+    return bool(git) and _git(git, project, ["config", "--local", "--name-only", "--get-regexp",
+                                             r"^include(if)?\."])[0] == 0
 
 
 def _resolve_base(git, project, ref):
@@ -102,6 +117,8 @@ def compute(project, ref=None):
         code, out = _git(git, project, args, off)
         if code != 0:
             raise DiffError("git %s failed" % args[0])
+        if "\ufffd" in out:  # a scanner couldn't find the file by this name, and its bugs would be missed
+            raise DiffError("a changed file name is not valid UTF-8; run a full audit instead of --diff")
         return [p for p in out.split("\0") if p and not p.startswith(OUT_DIRNAME + "/")]
 
     # --text: the change can edit .gitattributes, which must not hide its hunks.
@@ -116,6 +133,7 @@ def compute(project, ref=None):
     changed = listing("diff", "--name-only", "-z", "--diff-filter=d", *flags, base, "--")
     status = listing("diff", "--name-status", "-z", "--diff-filter=R", *flags, base, "--")  # R<score>, old, new
     renamed = {new for score, new in zip(status[::3], status[2::3]) if score == "R100"}
+    renames = dict(zip(status[2::3], status[1::3]))  # new: old
     # no hunks is only trusted for an exact rename; anything else unreadable counts as fully changed
     files = {p: hunks.get(p) or ([] if p in renamed else [[1, END]]) for p in changed}
     untracked = listing("ls-files", "--others", "--exclude-standard", "-z")
@@ -125,6 +143,7 @@ def compute(project, ref=None):
         "base_ref": name,
         "dirty": bool(untracked or listing("diff", "--name-only", "-z", *flags, "HEAD", "--")),
         "files": files,
+        "renames": renames,
         "deleted": listing("diff", "--name-only", "-z", "--diff-filter=D", *flags, "--no-renames", base, "--"),
     }
 
@@ -156,7 +175,7 @@ def export_base(project, base, wanted, dest):
         if not target.startswith(root + os.sep):
             raise DiffError("unsafe path in the base commit: %r" % path)
         blob = subprocess.run([git] + GIT_SAFE_ARGS + ["-C", project, "cat-file", "blob", "%s:./%s" % (base, path)],
-                              capture_output=True, timeout=60)
+                              capture_output=True, timeout=60, env=_no_fetch())
         if blob.returncode == 0:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "wb") as fh:
