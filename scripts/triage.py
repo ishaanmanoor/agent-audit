@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import cvss  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, is_excluded,  # noqa: E402
                         load_config, out_dir, read_json, write_json)
+from lib import diff  # noqa: E402
 from lib.findings import fingerprint, redact, redact_finding, untrusted, validate  # noqa: E402
 
 NEAR_LINES = 3
@@ -119,7 +120,8 @@ def merge_into(primary, other):
         del primary["merged_from"]
 
 
-def triage(project, candidates, suppress, verdicts=None, today=None, info=None, accepted_risks=None):
+def triage(project, candidates, suppress, verdicts=None, today=None, info=None, accepted_risks=None, changes=None):
+    """changes: recon.json "diff". Findings off the changed lines are dropped unless marked introduced."""
     for f in candidates:
         redact_finding(f)
         f["fingerprint"] = fingerprint(f, project)
@@ -130,6 +132,8 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
 
     verdicts = [v for v in (verdicts or []) if isinstance(v, dict) and v.get("fingerprint")]
     kept, dropped = [], []
+    introduced = {f["fingerprint"] for f in candidates if f.get("introduced_by_change")}
+    introduced |= {v["fingerprint"] for v in verdicts if v.get("verdict") == "introduced"}
 
     # false positives are removed per candidate, before merging, so a scanner false positive can't
     # take a real finding next to it down with it. Scanner and pack-script repeats of the same hit go
@@ -185,7 +189,7 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
             kept.remove(dup)
 
     verdict_by_fp = {v["fingerprint"]: v for v in verdicts
-                     if v.get("verdict") not in ("false-positive", "duplicate") + FIX_VERDICTS}
+                     if v.get("verdict") not in ("false-positive", "duplicate", "introduced") + FIX_VERDICTS}
     for f in kept:
         v = next((verdict_by_fp[a] for a in sorted(aliases[id(f)]) if a in verdict_by_fp), None)
         if not v:
@@ -225,6 +229,8 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
             d.update(kind="accepted", severity=f["severity"], confidence=f["confidence"],
                      owner=hit.get("owner"), expires=hit.get("expires"))
             dropped.append(d)
+        elif changes and not (aliases[id(f)] & introduced or any(diff.touches(changes, x) for x in f["locations"])):
+            dropped.append(_drop(f, "outside the diff"))
         elif f["confidence"] == "suspected" and f["severity"] == "low":
             dropped.append(_drop(f, "suspected low"))
         else:
@@ -235,7 +241,7 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
         f["id"] = "AA-%03d" % i
         flag_cvss_gap(f)
     for s in rules + scoped:
-        if s["status"] == "active" and not s.pop("matched", False):
+        if s["status"] == "active" and not s.pop("matched", False) and not changes:  # a diff run sees little
             s["status"] = "unmatched"
         s.pop("matched", None)
     if info is not None:
@@ -364,8 +370,9 @@ def main():
         eprint("INVALID %s[%s]: %s" % (name, idx, "; ".join(errs[:4])))
     verdicts = read_json(os.path.join(od, "verdicts.json"), [])
     info = {}
+    changes = (read_json(os.path.join(od, "recon.json")) or {}).get("diff")
     final, dropped = triage(project, candidates, cfg.get("suppress") or [], verdicts, info=info,
-                            accepted_risks=cfg.get("accepted_risks") or [])
+                            accepted_risks=cfg.get("accepted_risks") or [], changes=changes)
     accepted = [d for d in dropped if d.get("kind") == "accepted"]
     dropped = [d for d in dropped if d.get("kind") != "accepted"]
     sup = info["suppressions"]
@@ -386,8 +393,12 @@ def main():
         "suppressions": sup,
         "dropped": dropped,
     }
-    changes = compare(read_json(os.path.join(od, "previous", "findings.json"), None), final,
-                      {f["fingerprint"] for f in candidates}, verdicts)
+    if changes:
+        out["diff"] = {"base": changes["base"], "base_ref": changes["base_ref"], "files": len(changes["files"])}
+    previous = read_json(os.path.join(od, "previous", "findings.json"), None)
+    if changes or (previous or {}).get("diff"):
+        previous = None  # a diff run covers part of the project: nothing outside it was "fixed"
+    changes = compare(previous, final, {f["fingerprint"] for f in candidates}, verdicts)
     if changes is not None:
         out["changes"] = changes
     write_json(os.path.join(od, "findings.json"), out)

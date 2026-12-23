@@ -19,8 +19,8 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import miniyaml, sbom  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, iter_files, load_config,  # noqa: E402
+from lib import diff, miniyaml, sbom  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, iter_files, load_config, SOURCE_EXTS,  # noqa: E402
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
 
@@ -53,10 +53,10 @@ def which(name):
     return safe_which(name, PROJECT)
 
 
-def run_cmd(cmd, cwd, timeout):
+def run_cmd(cmd, cwd, timeout, env=None):
     try:
         proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout)
+                              errors="replace", timeout=timeout, env=env)
         return proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired:
         return -1, "", "timed out after %ss" % timeout
@@ -116,7 +116,7 @@ def short_title(text, limit=100):
 
 # --- semgrep ---
 
-def semgrep(project, packs, cfg, raw_dir, offline):
+def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
     exe = which("semgrep")
     if not exe:
         return None, []
@@ -130,6 +130,18 @@ def semgrep(project, packs, cfg, raw_dir, offline):
         configs += list(registry or [])
     if not configs:
         return {"status": "skipped", "note": "no rules for loaded packs"}, []
+    targets, baseline, env = ["."], [], None
+    if changes:
+        excluded = DEFAULT_EXCLUDES + list(cfg.get("exclude") or [])
+        targets = [p for p in changes["files"]
+                   if not is_excluded(p, excluded) and os.path.isfile(os.path.join(project, p))]
+        if not targets:
+            return {"status": "skipped", "note": "no changed files to scan"}, []
+        if sum(len(t) + 3 for t in targets) > 20000:  # Windows command line limit; triage still filters
+            targets = ["."]
+        if not changes["dirty"]:  # semgrep compares commits, so it can't see uncommitted work
+            baseline = ["--baseline-commit", changes["base"]]
+            env = diff.safe_env(project)
 
     def run(cfgs):
         cmd = [exe, "scan", "--json", "--metrics=off", "--quiet", "--disable-version-check", "--timeout", "30"]
@@ -137,14 +149,17 @@ def semgrep(project, packs, cfg, raw_dir, offline):
             cmd += ["--config", c]
         for pat in DEFAULT_EXCLUDES + list(cfg.get("exclude") or []):
             cmd += ["--exclude", pat.rstrip("/*") if pat.endswith("/**") else pat]
-        cmd.append(".")
-        code, out, err = run_cmd(cmd, project, 1200)
+        cmd += baseline + (["--"] + targets if changes else targets)  # full runs: command unchanged
+        code, out, err = run_cmd(cmd, project, 1200, env=env)
         try:
             return json.loads(out), out, err
         except (TypeError, ValueError):
             return None, out, err
 
     data, out, err = run(configs)
+    if data is None and baseline:
+        baseline = []  # baseline mode failed: scan the changed files and let triage filter by line
+        data, out, err = run(configs)
     fallback = ""
     local = [c for c in configs if os.path.isdir(c)]
     if data is None and local and len(local) < len(configs):
@@ -203,6 +218,8 @@ def semgrep(project, packs, cfg, raw_dir, offline):
         }
         if cwes:
             f["cwe"] = cwes
+        if baseline:
+            f["introduced_by_change"] = True  # semgrep saw it in no base version
         findings.append(f)
     errs = [e.get("message", "")[:200] for e in data.get("errors", []) if e.get("level") == "error"]
     status = {"status": "ran", "findings": len(findings), "configs": configs}
@@ -218,21 +235,32 @@ def semgrep(project, packs, cfg, raw_dir, offline):
 GITLEAKS_LOW_SIGNAL = {"generic-api-key"}
 
 
-def gitleaks(project, cfg, raw_dir, git):
+def gitleaks(project, cfg, raw_dir, git, changes=None):
     exe = which("gitleaks")
     if not exe:
         return None, []
-    report = os.path.join(raw_dir, "gitleaks.json")
-    if os.path.lexists(report):
-        os.remove(report)
     history = (cfg.get("scanners") or {}).get("gitleaks_history", True)
     mode = "git" if (git.get("is_toplevel") and history) else "dir"
-    cmd = [exe, mode, "--report-format", "json", "--report-path", report, "--redact=80",
-           "--no-banner", "--exit-code", "0", "--log-level", "error", "."]
-    code, out, err = run_cmd(cmd, project, 900)
-    data = read_json(report, None)
-    if data is None:
-        return {"status": "failed", "note": (err or out).strip()[-300:]}, []
+    runs = [(mode, [], "gitleaks.json")]
+    if changes and mode == "git":
+        # the commit range also catches a secret added and removed again inside the change
+        runs = [("git", ["--log-opts=%s..HEAD" % changes["base"]], "gitleaks.json")]
+        if changes["dirty"]:
+            runs.append(("dir", [], "gitleaks-worktree.json"))
+    data = []
+    for run_mode, extra, filename in runs:
+        report = os.path.join(raw_dir, filename)
+        if os.path.lexists(report):
+            os.remove(report)
+        cmd = [exe, run_mode, "--report-format", "json", "--report-path", report, "--redact=80",
+               "--no-banner", "--exit-code", "0", "--log-level", "error"] + extra + ["."]
+        code, out, err = run_cmd(cmd, project, 900)
+        found = read_json(report, None)
+        if found is None:
+            return {"status": "failed", "note": (err or out).strip()[-300:]}, []
+        if changes and run_mode == "dir":  # dir mode reads the whole tree
+            found = [r for r in found if r.get("File", "").replace("\\", "/") in changes["files"]]
+        data.extend(found)
     findings = []
     excludes = DEFAULT_EXCLUDES + list(cfg.get("exclude") or [])
     for r in data:
@@ -272,6 +300,8 @@ def gitleaks(project, cfg, raw_dir, git):
             "fix": "Rotate the credential first, then remove it from the code and load it from the environment or a secret manager. If it is in git history, rotation is the fix; rewriting history is optional.",
             "evidence": evidence,
         }
+        if changes and commit:
+            f["introduced_by_change"] = True
         findings.append(f)
     return {"status": "ran", "mode": mode, "findings": len(findings)}, findings
 
@@ -409,6 +439,7 @@ def dep_finding(tool, eco, name, ver, sev, ids, summaries, path):
         "fix": "Upgrade %s to a fixed version (see the advisories), then re-run the audit." % name,
         "references": ["https://osv.dev/vulnerability/%s" % i for i in ids[:5]],
         "evidence": "%s report" % tool,
+        "_advisories": list(ids),
     }
 
 
@@ -608,6 +639,34 @@ def pack_scripts(project, packs, cand_dir):
     return statuses
 
 
+DEP_FILES = LOCKFILES | {name.lower() for name in MANIFEST_LOCKS} | {
+    "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile", "packages.config",
+    "mix.exs", "pubspec.yaml", "setup.cfg"}
+
+
+def is_dependency_file(path):
+    base = os.path.basename(path).lower()
+    return base in DEP_FILES or bool(re.match(r"requirements.*\.(txt|in)$", base))
+
+
+def only_new_advisories(result, base_result):
+    """Keep the dependency findings with an advisory the base commit's manifests didn't already have."""
+    status, found = result
+    base_status, old = base_result
+    if status is None or status["status"] != "ran":
+        return result
+    if base_status is not None and base_status["status"] == "failed":
+        status["note"] = "; ".join(filter(None, [status.get("note"), "could not scan the base commit, so "
+                                                  "these include dependencies that were already there"]))
+        old = []
+    known = {(f["locations"][0]["symbol"], i) for f in old for i in f["_advisories"]}
+    new = [f for f in found if any((f["locations"][0]["symbol"], i) not in known for i in f["_advisories"])]
+    for f in new:
+        f["introduced_by_change"] = True  # a version bump need not touch the line the finding points at
+    status["findings"] = len(new)
+    return status, new
+
+
 def write_sbom(project, cfg, od, raw_dir, osv_ran):
     """sbom.cdx.json from the lockfiles, with OSV results when osv-scanner ran this time."""
     osv_data = read_json(os.path.join(raw_dir, "osv-scanner.json"), None) if osv_ran else None
@@ -645,6 +704,7 @@ def main():
         sys.exit(2)
     packs = [p["name"] for p in recon.get("packs", [])]
     only = set(args.only.split(",")) if args.only else None
+    changes = recon.get("diff")
 
     def want(name):
         return only is None or name in only
@@ -653,6 +713,8 @@ def main():
 
     def record(name, result):
         status, found = result
+        for f in found:
+            f.pop("_advisories", None)
         if status is None:
             tools.append({"name": name, "status": "missing", "install": INSTALL_HINTS.get(name, "")})
         else:
@@ -664,22 +726,44 @@ def main():
             findings.extend(found)
 
     if want("semgrep"):
-        record("semgrep", semgrep(project, packs, cfg, raw_dir, args.offline))
+        record("semgrep", semgrep(project, packs, cfg, raw_dir, args.offline, changes))
     if want("gitleaks"):
-        record("gitleaks", gitleaks(project, cfg, raw_dir, recon.get("git", {})))
+        record("gitleaks", gitleaks(project, cfg, raw_dir, recon.get("git", {}), changes))
     osv_ran = False
-    if want("osv-scanner"):
-        res = osv(project, cfg, raw_dir)
-        record("osv-scanner", res)
-        osv_ran = res[0] is not None and res[0].get("status") == "ran"
-    if not osv_ran:  # fallbacks only when osv-scanner did not cover dependencies
-        if want("npm-audit"):
-            record("npm-audit", npm_audit(project, raw_dir))
-        if want("pip-audit"):
-            record("pip-audit", pip_audit(project, raw_dir))
+    skip_deps = bool(changes) and not any(map(is_dependency_file, list(changes["files"]) + changes["deleted"]))
+    with tempfile.TemporaryDirectory() as tmp:
+        base_dir, base_raw = os.path.join(tmp, "base"), os.path.join(tmp, "raw")
+        os.makedirs(base_dir)
+        os.makedirs(base_raw)
+        if changes and not skip_deps:
+            diff.export_base(project, changes["base"], is_dependency_file, base_dir)
+
+        def deps(scan_one):
+            result = scan_one(project, raw_dir)
+            if not changes or result[0] is None:
+                return result
+            return only_new_advisories(result, scan_one(base_dir, base_raw))
+
+        if skip_deps:
+            if want("osv-scanner"):
+                tools.append({"name": "osv-scanner", "status": "skipped",
+                              "note": "no dependency manifest or lockfile changed"})
+        else:
+            if want("osv-scanner"):
+                res = deps(lambda p, raw: osv(p, cfg, raw))
+                record("osv-scanner", res)
+                osv_ran = res[0] is not None and res[0].get("status") == "ran"
+            if not osv_ran:  # fallbacks only when osv-scanner did not cover dependencies
+                if want("npm-audit"):
+                    record("npm-audit", deps(npm_audit))
+                if want("pip-audit"):
+                    record("pip-audit", deps(pip_audit))
     if want("codeql"):
-        builds = dict(b.split("=", 1) for b in args.codeql_build if "=" in b)
-        record("codeql", codeql(project, cfg, raw_dir, recon.get("languages"), builds))
+        if changes and not any(os.path.splitext(p)[1].lower() in SOURCE_EXTS for p in changes["files"]):
+            tools.append({"name": "codeql", "status": "skipped", "note": "no source file changed"})
+        else:
+            builds = dict(b.split("=", 1) for b in args.codeql_build if "=" in b)
+            record("codeql", codeql(project, cfg, raw_dir, recon.get("languages"), builds))
     if want("packs"):
         tools.extend(pack_scripts(project, packs, cand_dir))
 

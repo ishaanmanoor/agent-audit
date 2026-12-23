@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 1: map the project and pick packs.
 
-Usage: python recon.py [project_dir] [--out FILE]
+Usage: python recon.py [project_dir] [--out FILE] [--diff [BASE]]
 Writes .security-audit/recon.json and prints a short summary.
 """
 import argparse
@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import coverage, miniyaml  # noqa: E402
+from lib import coverage, diff, miniyaml  # noqa: E402
 from lib.findings import redact  # noqa: E402
 from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
                         iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
@@ -198,7 +198,7 @@ def project_instructions(cfg):
     return [t[:MAX_INSTRUCTION_CHARS] for t in texts if t][:MAX_INSTRUCTIONS]
 
 
-def run(project, cfg):
+def run(project, cfg, changes=None):
     excludes = cfg.get("exclude") or []
     files = list(iter_files(project, excludes))
     rpaths = [r for r, _ in files]
@@ -229,6 +229,9 @@ def run(project, cfg):
         if found_here:
             entries.extend(found_here)
             entry_points.append({"path": rpath, "handlers": len(found_here)})
+    if changes is not None:  # diff review: the coverage ledger is the handlers in changed files
+        entries = [e for e in entries if e["path"] in changes["files"]]
+        entry_points = [e for e in entry_points if e["path"] in changes["files"]]
     entry_points.sort(key=lambda e: -e["handlers"])
     # standard-library and driver imports that never show up in a manifest
     for rpath, text in source_texts:
@@ -275,6 +278,7 @@ def run(project, cfg):
         "entries": entries[:coverage.MAX_ENTRIES],
         "entries_total": len(entries),
         "git": git_info(project),
+        "diff": changes,
         "instructions": project_instructions(cfg),
         "packs": chosen,
         "packs_skipped": skipped,
@@ -292,6 +296,9 @@ def summary(r):
             lines.append("%s: %s" % (key.capitalize(), ", ".join(r[key])))
     if r["secrets"]["env_files"]:
         lines.append("Env files: %s (.env gitignored: %s)" % (", ".join(r["secrets"]["env_files"]), r["secrets"]["env_gitignored"]))
+    if r["diff"]:
+        lines.append("Diff mode: %d files changed since %s (%s), %d deleted" % (
+            len(r["diff"]["files"]), r["diff"]["base_ref"], r["diff"]["base"][:10], len(r["diff"]["deleted"])))
     lines.append("Entry points: %d found in %d files (pattern based; check for more)" % (r["entries_total"], len(r["entry_points"])))
     if r["instructions"]:
         lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
@@ -307,11 +314,20 @@ def main():
     ap.add_argument("project", nargs="?", default=".")
     ap.add_argument("--out")
     ap.add_argument("--config")
+    ap.add_argument("--diff", nargs="?", const="", metavar="BASE",
+                    help="review only what changed since BASE (default: merge base with the default branch)")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     cfg = load_config(project, args.config)
+    changes = None
+    if args.diff is not None:
+        try:
+            changes = diff.compute(project, args.diff or None)  # before fresh_run: a bad base changes nothing
+        except diff.DiffError as exc:
+            eprint("--diff: %s" % exc)
+            sys.exit(2)
     fresh_run(project)
-    result = run(project, cfg)
+    result = run(project, cfg, changes)
     out = args.out or os.path.join(out_dir(project), "recon.json")
     write_json(out, result)
     print(summary(result))

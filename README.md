@@ -74,6 +74,22 @@ Everything lands in `.security-audit/` in your project (the installer adds it to
 GitHub issues are only filed after you approve the list in chat, and the first run is a dry
 run that shows exactly what would be filed.
 
+## Review only a change
+
+For a branch or pull request, ask the agent to audit only your changes, or run the scripts with
+`--diff`:
+
+```sh
+python scripts/recon.py <project> --diff          # since the merge base with the default branch
+python scripts/recon.py <project> --diff <base>   # or since a branch or commit
+```
+
+`scan.py` and `triage.py` then follow it: Semgrep scans the changed files, Gitleaks the commit
+range, dependency scanners run only when a manifest or lockfile changed (and report only
+advisories the base did not have), and triage keeps findings on changed lines or marked as
+introduced by the change. CodeQL and pack scripts still read the whole project; triage filters
+them. The report says it is a diff review, so it is not read as a clean full audit.
+
 ## GitHub issues
 
 After the report, ask the agent to file issues. It shows a dry run first and files only after
@@ -138,6 +154,8 @@ What it does not do:
 Pinning: agent-audit is checked out at the commit in `AGENT_AUDIT_REF`, actions are pinned to
 SHAs, and gitleaks and osv-scanner downloads are checked against their published SHA-256.
 Review and bump these yourself.
+
+Set `AGENT_AUDIT_DIFF: "true"` in the workflow to report only what a pull request introduces.
 
 On a pull request the scan uses the base branch's `audit.config.yml` (or none, if the base has
 none), never the PR's own, so a PR cannot widen `exclude` or add `suppress` or `accepted_risks`

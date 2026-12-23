@@ -23,6 +23,9 @@ permissions:
 env:
   # agent-audit commit to run. Pin a full SHA you have reviewed and bump it deliberately.
   AGENT_AUDIT_REF: 883f548089ab32c961d4e35185d098155a4f809a
+  # "true": on pull requests, report only what the branch introduces. Pushes still scan everything.
+  # Needs AGENT_AUDIT_REF at a commit whose recon.py has --diff; older ones stop with a usage error.
+  AGENT_AUDIT_DIFF: "false"
   # Scanner versions and the SHA-256 of each release download. Remove an install step to skip
   # that scanner; the report lists it as missing instead of failing.
   SEMGREP_VERSION: "1.189.0"
@@ -88,8 +91,12 @@ jobs:
           git show "origin/${BASE_REF}:audit.config.yaml" > audit.config.yaml 2>/dev/null || rm -f audit.config.yaml
 
       - name: Scan
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          python agent-audit/scripts/recon.py app
+          scope=()
+          if [ "$AGENT_AUDIT_DIFF" = "true" ] && [ -n "$BASE_REF" ]; then scope=(--diff "origin/${BASE_REF}"); fi
+          python agent-audit/scripts/recon.py app "${scope[@]}"
           python agent-audit/scripts/scan.py app
           python agent-audit/scripts/triage.py app
           python agent-audit/scripts/report.py app
