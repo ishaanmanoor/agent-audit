@@ -157,6 +157,12 @@ class DiffModeTest(unittest.TestCase):
         git(self.p, "config", "includeIf.gitdir:**/worktrees/**.path", "extra")
         self.assertTrue(diff.has_includes(self.p))
 
+    def test_includes_in_the_worktree_config_are_detected_too(self):
+        # git worktree add copies config.worktree, so an include there follows into the base checkout
+        git(self.p, "config", "extensions.worktreeConfig", "true")
+        git(self.p, "config", "--worktree", "includeIf.gitdir:**/worktrees/**.path", "extra")
+        self.assertTrue(diff.has_includes(self.p))
+
     def test_a_path_that_is_not_utf8_stops_the_diff(self):
         blob = subprocess.run(["git", "-C", self.p, "rev-parse", "HEAD:other.py"], capture_output=True,
                               check=True).stdout.strip()

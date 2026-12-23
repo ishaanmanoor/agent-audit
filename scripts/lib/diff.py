@@ -62,8 +62,10 @@ def has_includes(project):
     """True when the repo config pulls in other files. A conditional include can apply in another work
     tree (semgrep checks the base out in one) and add filters that safe_env never saw."""
     git = safe_which("git", project)
-    return bool(git) and _git(git, project, ["config", "--local", "--name-only", "--get-regexp",
-                                             r"^include(if)?\."])[0] == 0
+    # --local alone misses config.worktree, which git worktree add copies into the new work tree
+    return bool(git) and any(_git(git, project, ["config", scope, "--name-only", "--get-regexp",
+                                                 r"^include(if)?\."])[0] == 0
+                             for scope in ("--local", "--worktree"))
 
 
 def _resolve_base(git, project, ref):
