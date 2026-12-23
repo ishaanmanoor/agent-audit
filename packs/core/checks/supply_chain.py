@@ -16,6 +16,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from lib.common import configure_stdout, iter_files, load_config, read_text, write_json  # noqa: E402
+from lib.findings import redact  # noqa: E402
 
 LIMIT = 20_000_000  # lockfiles are often far above the usual source-file limit
 NPM_LOCKS = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")
@@ -75,17 +76,21 @@ def line_of(text, needle):
     return 1
 
 
+def hide(text):
+    """Registry and git URLs may carry a token as the user name, which redact() alone leaves in."""
+    return redact(re.sub(r"//[^/@\s\"']+@", "//***@", text))
+
+
 def finding(rule, severity, confidence, path, text, needle, symbol, title, description, fix):
     """symbol is the package concerned; triage keeps findings about different packages apart."""
     line = line_of(text, needle)
     lines = text.splitlines()
     snippet = lines[line - 1].strip() if lines else ""
-    snippet = re.sub(r"//[^/@\s\"']+@", "//***@", snippet)  # registry and git URLs may carry tokens
-    return {"rule_id": "core.deps." + rule, "title": title[:100], "severity": severity, "confidence": confidence,
+    return {"rule_id": "core.deps." + rule, "title": hide(title)[:100], "severity": severity, "confidence": confidence,
             "area": "dependencies", "pack": "core", "source": "pack-script", "tool": "supply_chain",
-            "locations": [{"path": path, "start_line": line, "end_line": line, "symbol": symbol,
-                           "snippet": snippet[:300]}],
-            "description": description, "fix": fix, "cwe": ["CWE-1357"]}
+            "locations": [{"path": path, "start_line": line, "end_line": line, "symbol": hide(symbol),
+                           "snippet": hide(snippet)[:300]}],
+            "description": hide(description), "fix": fix, "cwe": ["CWE-1357"]}
 
 
 def find_up(project, folder, names):
@@ -233,7 +238,7 @@ def check_python(path, text):
         if re.search(r"git\+|(^|[@=\"'\s])https?://\S+\.(tar\.gz|tgz|zip|whl)\b", line):
             index_line = line.startswith(("--index-url", "-i ", "--find-links", "-f "))
             if not index_line and not re.search(r"@[0-9a-f]{40}\b|#sha256=|rev\s*=\s*[\"'][0-9a-f]{40}", line):
-                out.append(finding("unpinned-source", "medium", "likely", path, text, raw, re.sub(r"//[^/@\s]+@", "//***@", line.split()[0]),
+                out.append(finding("unpinned-source", "medium", "likely", path, text, raw, line.split()[0],
                                    "Dependency fetched from a repository or URL",
                                    "The reference can change under the same name and is outside the index and "
                                    "its advisories.", "Use an index release, or pin a commit SHA or #sha256= hash."))

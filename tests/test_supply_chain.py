@@ -83,6 +83,16 @@ class SupplyChainTest(unittest.TestCase):
         final, _ = triage.triage(self.p, self.found() + [lodash], [])
         self.assertEqual(sorted(f["locations"][0]["symbol"] for f in final), ["expres", "npm:lodash"])
 
+    def test_a_token_in_a_dependency_url_never_reaches_the_findings(self):
+        url = "git+https://s3cr3ttoken@github.com/acme/tool.git"
+        self.write("package.json", {"dependencies": {"tool": url}})
+        self.write("package-lock.json", {"packages": {"": {"dependencies": {"tool": "1.0.0"}},
+                                                      "node_modules/tool": {"hasInstallScript": True}}})
+        self.write("requirements.txt", url + "\n")
+        found = self.found()
+        self.assertIn("core.deps.install-script", [f["rule_id"] for f in found])
+        self.assertNotIn("s3cr3t", json.dumps(found))
+
     def test_python_requirements(self):
         self.write("requirements.txt", "\n".join([
             "--extra-index-url https://user:hunter2@pypi.acme.example/simple",
