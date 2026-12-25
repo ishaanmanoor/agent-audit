@@ -1,7 +1,13 @@
 name: test
 on:
   push:
+    branches: [main]  # PR branches run once, through pull_request; macOS runners are scarce
   pull_request:
+
+concurrency:  # a newer commit on a PR replaces its older run; every main commit still finishes
+  group: test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
