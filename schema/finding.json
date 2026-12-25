@@ -95,6 +95,7 @@
       }
     },
     "introduced_by_change": { "type": "boolean" },
+    "independently_verified": { "type": "boolean" },
     "merged_from": {
       "type": "array",
       "items": { "type": "string" },

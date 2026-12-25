@@ -230,6 +230,8 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
         for f in fs:
             out += ["### %s" % f["id"], "", "**%s**" % f["title"], ""]
             out.append("- Severity: **%s**, confidence: **%s**, area: %s" % (f["severity"], f["confidence"], f["area"]))
+            if f["severity"] in ("critical", "high"):
+                out.append("- Independently verified: %s" % ("yes" if f.get("independently_verified") else "**no**"))
             out.append("- Rule: `%s`%s" % (f["rule_id"], " (also: %s)" % ", ".join(f["merged_from"]) if f.get("merged_from") else ""))
             out.append("- Found by: %s%s" % (f.get("tool") or f["source"], ", pack %s" % f["pack"] if f.get("pack") else ""))
             if f.get("cvss"):
