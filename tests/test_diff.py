@@ -261,11 +261,37 @@ class DiffModeTest(unittest.TestCase):
 
         with mock.patch.object(scan, "which", return_value="gitleaks"), mock.patch.object(scan, "run_cmd", fake):
             _, found = scan.gitleaks(self.p, {}, self.p, {"is_toplevel": True}, dict(changes, dirty=True))
-        self.assertIn("--log-opts=%s..HEAD" % changes["base"], seen[0])
+        self.assertIn("--log-opts=--no-textconv --no-ext-diff %s..HEAD" % changes["base"], seen[0])
         self.assertEqual({e["GIT_ALLOW_PROTOCOL"] for e in envs}, {"none"})  # git log -p must not fetch
         self.assertEqual([c[1] for c in seen], ["git", "dir"])
         self.assertEqual([(f["locations"][0]["path"], f.get("introduced_by_change")) for f in found],
                          [("app.py", True)])  # the unchanged file's hit in the working tree is dropped
+
+    def test_scanners_do_not_run_commands_from_the_repo_config(self):
+        marker = os.path.join(self.p, "ran")
+        write(self.p, os.path.join(".git", "info", "attributes"), "* diff=planted\n")
+        git(self.p, "config", "diff.planted.textconv", "echo x >>ran; cat")  # harmless: it only leaves a mark
+        git(self.p, "config", "core.fsmonitor", "echo x >>ran")
+        commands = []
+
+        def git_like_the_scanner(cmd, cwd, timeout, env=None):
+            commands.append(cmd)
+            if cmd[0] == "semgrep":  # it lists files with git
+                subprocess.run(["git", "ls-files", "-m"], cwd=cwd, env=env, capture_output=True, check=True)
+                return 0, '{"results": []}', ""
+            opts = [a.split("=", 1)[1].split() for a in cmd if a.startswith("--log-opts=")]
+            args = opts[0] if opts else ["--full-history", "--all"]
+            subprocess.run(["git", "log", "-p", "-U0"] + args, cwd=cwd, env=env, capture_output=True, check=True)
+            write(self.p, cmd[cmd.index("--report-path") + 1], "[]")
+            return 0, "", ""
+
+        with mock.patch.object(scan, "which", side_effect=str), \
+                mock.patch.object(scan, "run_cmd", git_like_the_scanner):
+            scan.semgrep(self.p, ["core"], {}, self.p, True)
+            scan.gitleaks(self.p, {}, self.p, {"is_toplevel": True})
+        self.assertFalse(os.path.exists(marker), "a command from the repo's git config ran")
+        self.assertIn("--log-opts=--no-textconv --no-ext-diff --full-history --all --diff-filter=tuxdb",
+                      commands[-1])  # without its default options gitleaks would scan only HEAD
 
 
 if __name__ == "__main__":
