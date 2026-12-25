@@ -471,6 +471,27 @@ def npm_audit(project, raw_dir):
     return {"status": "ran", "findings": len(findings)}, findings
 
 
+# name[extras]==version, optionally followed by a marker, comment, line continuation or hashes
+PINNED = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==\s*([A-Za-z0-9][A-Za-z0-9.!+_-]*)"
+                    r"\s*(?:(?:[;#\\]|--hash).*)?$")
+
+
+def exact_pins(text):
+    """The `name==version` pins of a requirements file as {name: [versions]}, plus the count of other
+    requirement lines. Nothing else may reach pip-audit: to resolve it, pip-audit installs it, which runs
+    code from the audited repo."""
+    pins, other = {}, 0
+    for line in map(str.strip, text.splitlines()):
+        m = PINNED.match(line)
+        if m:
+            versions = pins.setdefault(re.sub(r"[-_.]+", "-", m.group(1)).lower(), [])
+            if m.group(2) not in versions:
+                versions.append(m.group(2))
+        elif line and not line.startswith(("#", "--")):
+            other += 1
+    return pins, other
+
+
 def pip_audit(project, raw_dir):
     exe = which("pip-audit")
     if not exe:
@@ -479,21 +500,32 @@ def pip_audit(project, raw_dir):
             if "node_modules" not in p and ".venv" not in p and inside(project, p)]
     if not reqs:
         return {"status": "skipped", "note": "no requirements*.txt"}, []
-    findings = []
-    for req in reqs:
-        code, out, err = run_cmd([exe, "-r", req, "-f", "json", "--progress-spinner", "off"], project, 600)
-        try:
-            data = json.loads(out)
-        except ValueError:
-            continue
-        rel = os.path.relpath(req, project).replace("\\", "/")
-        for dep in data.get("dependencies", []):
-            vulns = dep.get("vulns") or []
-            if vulns:
-                findings.append(dep_finding("pip-audit", "PyPI", dep.get("name"), dep.get("version", "?"), "medium",
-                                            [v.get("id") for v in vulns], [], rel))
-    return {"status": "ran", "findings": len(findings)}, findings
-
+    findings, checked, unchecked = [], 0, 0
+    with tempfile.TemporaryDirectory() as tmp:
+        safe = os.path.join(tmp, "requirements.txt")
+        for req in reqs:
+            pins, other = exact_pins(read_text(req))
+            checked += len(pins)
+            unchecked += other
+            rel = os.path.relpath(req, project).replace("\\", "/")
+            # a file may pin one package twice (different markers); pip-audit takes one version per run
+            for i in range(max(map(len, pins.values()), default=0)):
+                write_text(safe, "".join("%s==%s\n" % (n, v[i]) for n, v in pins.items() if i < len(v)))
+                code, out, err = run_cmd([exe, "-r", safe, "--no-deps", "--disable-pip", "-f", "json",
+                                          "--progress-spinner", "off"], tmp, 600)
+                try:
+                    data = json.loads(out)
+                except ValueError:
+                    continue
+                for dep in data.get("dependencies", []):
+                    vulns = dep.get("vulns") or []
+                    if vulns:
+                        findings.append(dep_finding("pip-audit", "PyPI", dep.get("name"), dep.get("version", "?"),
+                                                    "medium", [v.get("id") for v in vulns], [], rel))
+    status = {"status": "ran" if checked else "skipped", "findings": len(findings)}
+    if unchecked or not checked:
+        status["note"] = "%d requirement line(s) without an exact == pin were not checked" % unchecked
+    return status, findings
 
 # --- codeql ---
 
