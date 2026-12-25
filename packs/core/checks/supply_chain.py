@@ -177,7 +177,7 @@ def check_npm(project, path, text):
     if isinstance(entry, dict):
         locked = {}
         for section in SECTIONS:
-            locked.update(entry.get(section) or {})
+            locked.update(entry[section] if isinstance(entry.get(section), dict) else {})
         stale = sorted(n for n, spec in deps.items() if locked.get(n) != spec)
         if stale:
             out.append(finding("lockfile", "medium", "likely", path, text, '"%s"' % stale[0], "lockfile",
@@ -205,7 +205,7 @@ def check_npm_registries(project, path, text):
     out, seen = [], set()
     for key, meta in packages.items():
         url = meta.get("resolved") if isinstance(meta, dict) else None
-        m = re.match(r"https?://(?:[^/@]*@)?([^/:]+)", url or "")
+        m = re.match(r"https?://(?:[^/@]*@)?([^/:]+)", url if isinstance(url, str) else "")
         if not m or m.group(1) in PUBLIC_REGISTRIES or "node_modules/" not in key or url.startswith("git"):
             continue
         name = key.rsplit("node_modules/", 1)[1]

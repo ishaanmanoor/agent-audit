@@ -75,6 +75,12 @@ class SupplyChainTest(unittest.TestCase):
         self.write("yarn.lock", "")  # a workspace root lockfile covers the member
         self.assertEqual(self.hits(), [])
 
+    def test_a_malformed_lockfile_does_not_hide_other_findings(self):
+        self.write("package.json", {"dependencies": {"expres": "^4.0.0"}})
+        for packages in ({"": {"dependencies": ["abc"]}}, {"node_modules/expres": {"resolved": 5}}):
+            self.write("package-lock.json", {"packages": packages})
+            self.assertIn("lookalike-name", [h[0] for h in self.hits()])
+
     def test_an_advisory_on_the_next_line_stays_a_separate_finding(self):
         self.write("package.json", {"dependencies": {"expres": "4.0.0", "lodash": "4.0.0"}})
         self.write("yarn.lock", "")
