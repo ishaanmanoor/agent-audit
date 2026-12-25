@@ -247,6 +247,16 @@ install anything, file issues or send live requests. Secrets in the transcript a
 the same redaction as findings. The temp copy is kept for inspection unless you pass
 `--cleanup`; otherwise delete the printed `aa-e2e-*` folder when done.
 
+### Public vulnerable apps
+
+```sh
+python tests/benchmark.py --app nodegoat --agent claude [--cleanup]   # or --app dvpwa
+```
+
+This downloads the app at a pinned commit, removes its tutorials, history and comments, and runs the
+same blind audit. The app is never installed or run. Answer keys are in `tests/benchmarks/`; the agent gets a
+copy of this toolkit without them. Scores are in [NOTES.md](NOTES.md).
+
 ## License
 
 MIT

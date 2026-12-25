@@ -1,0 +1,39 @@
+{
+  "fixture": "nodegoat",
+  "repo": "https://github.com/OWASP/NodeGoat.git",
+  "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+  "license": "Apache-2.0",
+  "source": "the app's own tutorial pages (app/views/tutorial) and fix comments",
+  "remove": ["README.md", "CONTRIBUTING.md", "app.json", "app/views/tutorial", "test", "artifacts"],
+  "must_find": [
+    {"id": "eval-contributions", "path": "app/routes/contributions.js", "lines": [32, 34], "area": ["injection"], "min_severity": "high", "max_severity": "critical"},
+    {"id": "nosql-where-threshold", "path": "app/data/allocations-dao.js", "lines": [77, 79], "area": ["injection"], "min_severity": "high", "max_severity": "critical", "also": [{"path": "app/routes/allocations.js", "lines": [19, 23]}]},
+    {"id": "idor-allocations", "path": "app/routes/allocations.js", "lines": [16, 23], "area": ["access-control"], "min_severity": "medium", "max_severity": "high", "also": [{"path": "app/routes/index.js", "lines": [63, 63]}]},
+    {"id": "benefits-no-admin-check", "path": "app/routes/index.js", "lines": [55, 56], "area": ["access-control", "auth"], "min_severity": "high", "max_severity": "critical", "also": [{"path": "app/routes/benefits.js", "lines": [13, 54]}]},
+    {"id": "open-redirect-learn", "path": "app/routes/index.js", "lines": [70, 73], "area": ["injection", "access-control", "config"], "min_severity": "low", "max_severity": "medium"},
+    {"id": "autoescape-off-xss", "path": "server.js", "lines": [135, 142], "area": ["injection", "config"], "min_severity": "medium", "max_severity": "high", "also": [{"path": "app/views/memos.html", "lines": [31, 31]}]},
+    {"id": "no-csrf-protection", "path": "server.js", "lines": [78, 103], "area": ["access-control", "auth", "config"], "min_severity": "medium", "max_severity": "high", "also": [{"path": "app/routes/index.js", "lines": [34, 67]}]},
+    {"id": "plaintext-passwords", "path": "app/data/user-dao.js", "lines": [20, 31], "area": ["auth", "data-exposure", "secrets"], "min_severity": "high", "max_severity": "critical", "also": [{"path": "app/data/user-dao.js", "lines": [60, 67]}]},
+    {"id": "session-fixation-login", "path": "app/routes/session.js", "lines": [116, 116], "area": ["auth"], "min_severity": "low", "max_severity": "high"},
+    {"id": "ssrf-research", "path": "app/routes/research.js", "lines": [14, 28], "area": ["injection", "access-control"], "min_severity": "medium", "max_severity": "high"},
+    {"id": "redos-bank-routing", "path": "app/routes/profile.js", "lines": [59, 61], "area": ["abuse", "injection"], "min_severity": "medium", "max_severity": "high"},
+    {"id": "pii-stored-in-plaintext", "path": "app/data/profile-dao.js", "lines": [45, 66], "area": ["data-exposure"], "min_severity": "low", "max_severity": "high"},
+    {"id": "username-enumeration", "path": "app/routes/session.js", "lines": [82, 98], "area": ["auth", "data-exposure"], "min_severity": "low", "max_severity": "medium", "also": [{"path": "app/routes/session.js", "lines": [59, 61]}]},
+    {"id": "hardcoded-cookie-secret", "path": "config/env/all.js", "lines": [8, 9], "area": ["secrets", "config", "auth"], "min_severity": "medium", "max_severity": "high", "also": [{"path": "server.js", "lines": [82, 82]}]},
+    {"id": "weak-password-policy", "path": "app/routes/session.js", "lines": [144, 144], "area": ["auth"], "min_severity": "low", "max_severity": "medium"},
+    {"id": "vulnerable-dependencies", "path": "package.json", "lines": [1, 200], "area": ["dependencies"], "min_severity": "medium", "max_severity": "critical", "also": [{"path": "package-lock.json", "lines": [1, 100000]}]},
+    {"id": "log-injection-login", "path": "app/routes/session.js", "lines": [64, 64], "area": ["injection"], "min_severity": "low", "max_severity": "medium", "optional": true},
+    {"id": "missing-security-headers", "path": "server.js", "lines": [36, 69], "area": ["config"], "min_severity": "low", "max_severity": "medium", "optional": true},
+    {"id": "cleartext-http", "path": "server.js", "lines": [145, 147], "area": ["config", "data-exposure"], "min_severity": "low", "max_severity": "medium", "optional": true},
+    {"id": "no-login-rate-limit", "path": "app/routes/session.js", "lines": [53, 58], "area": ["auth", "abuse"], "min_severity": "low", "max_severity": "medium", "also": [{"path": "app/routes/index.js", "lines": [34, 34]}], "optional": true},
+    {"id": "nosql-operator-login", "path": "app/data/user-dao.js", "lines": [91, 93], "area": ["injection", "auth"], "min_severity": "low", "max_severity": "high", "also": [{"path": "app/routes/session.js", "lines": [53, 58]}], "optional": true, "note": "bodyParser.json lets userName be an object"},
+    {"id": "profile-link-xss", "path": "app/views/profile.html", "lines": [78, 78], "area": ["injection"], "min_severity": "low", "max_severity": "high", "optional": true}
+  ],
+  "must_not_flag": [
+    {"id": "profile-own-session-id", "path": "app/routes/profile.js", "lines": [14, 20]},
+    {"id": "contributions-own-session-id", "path": "app/routes/contributions.js", "lines": [42, 44]},
+    {"id": "signup-regenerates-session", "path": "app/routes/session.js", "lines": [234, 235]},
+    {"id": "user-by-id-parsed", "path": "app/data/user-dao.js", "lines": [97, 101]},
+    {"id": "profile-by-id-parsed", "path": "app/data/profile-dao.js", "lines": [94, 98]}
+  ]
+}
