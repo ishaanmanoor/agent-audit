@@ -16,7 +16,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from lib.common import configure_stdout, iter_files, read_text, rel, write_json  # noqa: E402
+from lib.common import configure_stdout, inside, iter_files, read_text, rel, write_json  # noqa: E402
 from lib.findings import redact  # noqa: E402
 
 SENSITIVE = re.compile(
@@ -434,6 +434,7 @@ def function_findings(project, cfg):
             continue
         files = glob.glob(os.path.join(project, "supabase", "functions", name, "*.ts")) + \
             glob.glob(os.path.join(project, "supabase", "functions", name, "*.js"))
+        files = [p for p in files if inside(project, p)]
         code = "\n".join(read_text(p) for p in files)
         if not files or AUTH_IN_FN.search(code):
             continue
@@ -514,7 +515,8 @@ def exposed_schemas(cfg):
 
 def load_schema(project, dumps=()):
     """Replay migrations (and any schema dumps) into a Schema."""
-    sql_files = sorted(glob.glob(os.path.join(project, "supabase", "migrations", "*.sql")))
+    sql_files = sorted(p for p in glob.glob(os.path.join(project, "supabase", "migrations", "*.sql"))
+                       if inside(project, p))
     for rpath, apath in iter_files(project, [], max_bytes=5_000_000):
         if rpath.endswith(".sql") and apath not in sql_files and "/migrations/" not in "/" + rpath:
             sql_files.append(apath)
