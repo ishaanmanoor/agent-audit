@@ -20,7 +20,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import diff, miniyaml, sbom  # noqa: E402
-from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, is_excluded, iter_files, load_config, SOURCE_EXTS,  # noqa: E402
+from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, inside, is_excluded,  # noqa: E402
+                        iter_files, load_config, SOURCE_EXTS,
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
 from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
 
@@ -130,7 +131,11 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
         configs += list(registry or [])
     if not configs:
         return {"status": "skipped", "note": "no rules for loaded packs"}, []
-    targets, baseline, env = ["."], [], None
+    try:
+        env = diff.safe_env(project)  # semgrep lists files with git, which obeys the repo's config
+    except diff.DiffError as exc:
+        return {"status": "failed", "note": str(exc)}, []
+    targets, baseline = ["."], []
     if changes:
         excluded = DEFAULT_EXCLUDES + list(cfg.get("exclude") or [])
         targets = [p for p in changes["files"]
@@ -143,7 +148,6 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
         # work tree, where a conditional include in the repo config could switch on a filter
         if not changes["dirty"] and not diff.has_includes(project):
             baseline = ["--baseline-commit", changes["base"]]
-            env = diff.safe_env(project)
 
     def run(cfgs):
         cmd = [exe, "scan", "--json", "--metrics=off", "--quiet", "--disable-version-check", "--timeout", "30"]
@@ -243,12 +247,16 @@ def gitleaks(project, cfg, raw_dir, git, changes=None):
         return None, []
     history = (cfg.get("scanners") or {}).get("gitleaks_history", True)
     mode = "git" if (git.get("is_toplevel") and history) else "dir"
-    runs = [(mode, [], "gitleaks.json")]
-    if changes and mode == "git":
-        # the commit range also catches a secret added and removed again inside the change
-        runs = [("git", ["--log-opts=%s..HEAD" % changes["base"]], "gitleaks.json")]
-        if changes["dirty"]:
-            runs.append(("dir", [], "gitleaks-worktree.json"))
+    extra = []
+    if mode == "git":
+        # git log -p runs the repo's textconv commands unless told not to. --log-opts replaces gitleaks'
+        # own options, so a full history scan has to restate them.
+        commits = "%s..HEAD" % changes["base"] if changes else "--full-history --all --diff-filter=tuxdb"
+        extra = ["--log-opts=--no-textconv --no-ext-diff " + commits]
+    runs = [(mode, extra, "gitleaks.json")]
+    # the commit range also catches a secret added and removed again inside the change
+    if changes and mode == "git" and changes["dirty"]:
+        runs.append(("dir", [], "gitleaks-worktree.json"))
     data = []
     for run_mode, extra, filename in runs:
         report = os.path.join(raw_dir, filename)
@@ -450,7 +458,7 @@ def npm_audit(project, raw_dir):
     if not exe:
         return None, []
     locks = [p for p in glob.glob(os.path.join(project, "**", "package-lock.json"), recursive=True)
-             if "node_modules" not in p]
+             if "node_modules" not in p and inside(project, p)]
     if not locks:
         return {"status": "skipped", "note": "no package-lock.json"}, []
     findings = []
@@ -475,7 +483,7 @@ def pip_audit(project, raw_dir):
     if not exe:
         return None, []
     reqs = [p for p in glob.glob(os.path.join(project, "**", "requirements*.txt"), recursive=True)
-            if "node_modules" not in p and ".venv" not in p]
+            if "node_modules" not in p and ".venv" not in p and inside(project, p)]
     if not reqs:
         return {"status": "skipped", "note": "no requirements*.txt"}, []
     findings = []
