@@ -9,7 +9,7 @@ and confidence calibration is reported but does not fail the run.
 minimum confidence. Optional (judgment-call) items never fail a run.
 
 Answer key items: {"id", "path", "lines": [lo, hi], "area": [...], "min_severity", "max_severity",
-"min_confidence", "optional"}. max_severity defaults to one level above min_severity, so rating
+"min_confidence", "optional", "also": [{"path", "lines"}]}. max_severity defaults to one level above min_severity, so rating
 everything critical is marked over-rated instead of rewarded.
 """
 import argparse
@@ -26,30 +26,26 @@ def lines_of(loc):
     return (s, loc.get("end_line") or s) if s else (None, None)
 
 
+def places(item):
+    """Every spot that counts as this bug: a missing check can be reported at the route or the handler."""
+    return [item] + item.get("also", [])
+
+
 def distance(finding, item):
     """Lines between the finding and the planted range (0 when they overlap)."""
-    lo, hi = item["lines"]
     best = None
     for loc in finding["locations"]:
         s, e = lines_of(loc)
-        if s is None or loc["path"].replace("\\", "/") != item["path"]:
-            continue
-        d = max(0, lo - e, s - hi)
-        best = d if best is None else min(best, d)
+        for place in places(item):
+            if s is None or loc["path"].replace("\\", "/") != place["path"]:
+                continue
+            d = max(0, place["lines"][0] - e, s - place["lines"][1])
+            best = d if best is None else min(best, d)
     return best if best is not None else 10 ** 6
 
 
 def hits(finding, item, slack):
-    lo, hi = item["lines"]
-    for loc in finding["locations"]:
-        if loc["path"].replace("\\", "/") != item["path"]:
-            continue
-        s, e = lines_of(loc)
-        if s is None:
-            continue
-        if s <= hi + slack and e >= lo - slack:
-            return True
-    return False
+    return distance(finding, item) <= slack
 
 
 def band(item):

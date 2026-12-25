@@ -105,6 +105,23 @@ Its feedback, and what changed:
   the blind app into tests/fixtures/python-web-app (+ one unauthenticated route, one decoy).
 - Not changed: raw semgrep output keeps path-based rule ids (triage maps them; raw only).
 
+## Public app benchmark (2026-12-25)
+
+`tests/benchmark.py`, one Claude Code run per app. Keys were written from the apps' own docs and code
+before any run, and no rules were changed for these scores.
+
+| App | Required | Optional | Safe code flagged | Severity in range | Missed (area) |
+|---|---|---|---|---|---|
+| NodeGoat | 15/16 | 2/6 | 0/5 | 15/15 | ReDoS in the bank routing regex (abuse) |
+| DVPWA | 7/8 | 4/4 | 0/6 | 7/7 | session fixation at login (auth) |
+
+- NodeGoat is weaker evidence: package.json names it, and the agent's notes say it recognised the app.
+- NodeGoat noise: 88 of 109 findings were single dependencies, making a 3,173-line report.
+- DVPWA: one optional bug (committed database password) was rated critical; the key allows up to high.
+- The scorer matches by lines, so one finding can be credited for a neighbouring bug. Missing CSRF
+  was credited to another finding in both apps; both audits also reported it separately.
+- Codex and Gemini have not been run.
+
 ## Open items
 
 - Run Gemini e2e after `gemini` is signed in interactively (0.73 installed; headless still
