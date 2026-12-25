@@ -11,7 +11,7 @@ import re
 import uuid
 from urllib.parse import quote
 
-from .common import DEFAULT_EXCLUDES, is_excluded, read_text
+from .common import DEFAULT_EXCLUDES, inside, is_excluded, read_text
 
 SPEC_VERSION = "1.5"
 # directory excludes only: DEFAULT_EXCLUDES also lists lockfiles, which are exactly what the SBOM reads
@@ -155,8 +155,9 @@ def lockfiles(project, excludes=None):
         prefix = "" if rroot == "." else rroot + "/"
         dirs[:] = sorted(d for d in dirs if not is_excluded(prefix + d, patterns, is_dir=True))
         for name in sorted(files):
-            if name in LOCKFILES or re.match(r"requirements.*\.txt$", name, re.I):
-                yield prefix + name, os.path.join(root, name)
+            apath = os.path.join(root, name)
+            if (name in LOCKFILES or re.match(r"requirements.*\.txt$", name, re.I)) and inside(project, apath):
+                yield prefix + name, apath
 
 
 def components(project, excludes=None):
