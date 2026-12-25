@@ -241,6 +241,11 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
 GITLEAKS_LOW_SIGNAL = {"generic-api-key"}
 
 
+def gitleaks_hit(r):
+    """What makes two reports the same secret in the same place: rule, path, line and redacted match."""
+    return (r.get("RuleID"), r.get("File", "").replace("\\", "/"), r.get("StartLine"), r.get("Match"))
+
+
 def gitleaks(project, cfg, raw_dir, git, changes=None):
     exe = which("gitleaks")
     if not exe:
@@ -268,8 +273,10 @@ def gitleaks(project, cfg, raw_dir, git, changes=None):
         found = read_json(report, None)
         if found is None:
             return {"status": "failed", "note": (err or out).strip()[-300:]}, []
-        if changes and run_mode == "dir":  # dir mode reads the whole tree
-            found = [r for r in found if r.get("File", "").replace("\\", "/") in changes["files"]]
+        if changes and run_mode == "dir":  # dir mode reads the whole tree, including what the range found
+            seen = {gitleaks_hit(r) for r in data}
+            found = [r for r in found
+                     if gitleaks_hit(r)[1] in changes["files"] and gitleaks_hit(r) not in seen]
         data.extend(found)
     findings = []
     excludes = DEFAULT_EXCLUDES + list(cfg.get("exclude") or [])

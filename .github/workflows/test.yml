@@ -31,7 +31,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
 
-  # Pack rule tests skip without Semgrep; this job installs it and fails if any of them still skip.
+  # Tests that need a real scanner skip without it; this job installs them and fails if any still skip.
   rules:
     runs-on: ubuntu-latest
     steps:
@@ -40,13 +40,23 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --disable-pip-version-check semgrep==1.189.0
-      - name: Unit tests with Semgrep
+      - name: Install the Gitleaks release that the CI template pins
+        run: |
+          grep -E '^  GITLEAKS_(VERSION|SHA256):' ci/agent-audit-scan.yml | sed 's/^ *//; s/: */=/; s/"//g' > "$RUNNER_TEMP/gitleaks.env"
+          . "$RUNNER_TEMP/gitleaks.env"
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Unit tests with Semgrep and Gitleaks
         shell: bash
         run: |
           set -o pipefail
           python -m unittest discover -s tests -v 2>&1 | tee test.log
-          if grep -q "skipped 'Semgrep is needed" test.log; then
-            echo "::error::Semgrep rule tests were skipped"
+          if grep -qE "skipped '(Semgrep|Gitleaks) is needed" test.log; then
+            echo "::error::Tests that need a real scanner were skipped"
             exit 1
           fi
           grep -c "test_scanner_matches" test.log

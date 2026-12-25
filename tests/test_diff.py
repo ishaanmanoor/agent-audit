@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -292,6 +293,32 @@ class DiffModeTest(unittest.TestCase):
         self.assertFalse(os.path.exists(marker), "a command from the repo's git config ran")
         self.assertIn("--log-opts=--no-textconv --no-ext-diff --full-history --all --diff-filter=tuxdb",
                       commands[-1])  # without its default options gitleaks would scan only HEAD
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "Gitleaks is needed")
+    def test_real_gitleaks_reports_only_new_secrets(self):
+        def secret(path, seed):  # built at run time so no token-shaped text is committed to this repo
+            write(self.p, path, 'token = "ghp_%s"\n' % hashlib.sha256(seed.encode()).hexdigest()[:36])
+
+        def scanned():
+            for script, args in (("recon.py", ["--diff", "main"]), ("scan.py", ["--only", "gitleaks", "--offline"])):
+                done = run(script, self.p, *args)
+                self.assertEqual(done.returncode, 0, done.stderr)
+            with open(os.path.join(self.p, ".security-audit", "candidates", "scanners.json"), encoding="utf-8") as fh:
+                return sorted(f["locations"][0]["path"] for f in json.load(fh))
+
+        git(self.p, "checkout", "-q", "main")
+        secret("old.py", "in the base")
+        git(self.p, "add", "old.py")
+        git(self.p, "commit", "-qm", "old secret")
+        git(self.p, "checkout", "-q", "feature")
+        git(self.p, "merge", "-q", "-m", "merge main", "main")
+        secret("new.py", "on the branch")
+        git(self.p, "add", "new.py")
+        git(self.p, "commit", "-qm", "new secret")
+        self.assertEqual(scanned(), ["new.py"])
+
+        secret("draft.py", "not committed yet")
+        self.assertEqual(scanned(), ["draft.py", "new.py"])
 
 
 if __name__ == "__main__":
