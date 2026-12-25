@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -107,17 +108,17 @@ class OsvTest(unittest.TestCase):
         self.assertIn("NOT CHECKED (no lockfile): pyproject.toml", status["note"])
 
 
-@unittest.skipUnless(os.environ.get("AGENT_AUDIT_ONLINE") and shutil.which("osv-scanner"),
-                     "set AGENT_AUDIT_ONLINE=1 with osv-scanner installed to query OSV")
 class PipAuditTest(unittest.TestCase):
-    def audit(self, requirements):
+    FOUND = '{"dependencies": [{"name": "flask", "version": "2.0.0", "vulns": [{"id": "X-1"}]}]}'
+
+    def audit(self, requirements, output=FOUND):
         """Run pip_audit on a requirements file; return what a stand-in pip-audit was given."""
         given = []
 
         def fake(cmd, cwd, timeout, env=None):
             with open(cmd[cmd.index("-r") + 1], encoding="utf-8") as fh:
                 given.append((cmd, fh.read()))
-            return 0, '{"dependencies": [{"name": "flask", "version": "2.0.0", "vulns": [{"id": "X-1"}]}]}', ""
+            return 0, output, ""
 
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "requirements.txt"), "w", encoding="utf-8") as fh:
@@ -128,24 +129,40 @@ class PipAuditTest(unittest.TestCase):
 
     def test_only_exact_pins_reach_pip_audit_so_nothing_is_installed(self):
         given, status, findings = self.audit(
-            "# comment\n--index-url https://packages.example/simple\n"
-            "flask[async] == 2.0.0 ; python_version > '3'  # web\nDjango==4.2 \\\n    --hash=sha256:00\n"
-            "./localpkg\n-e .\n-r other.txt\ngit+https://example.com/x.git\nrequests>=2\nsix==1.*\n"
+            "# comment\n--index-url https://packages.example/simple\n--pre\n"
+            "flask[async] == 2.0.0 ; python_version > '3'  # web\nDjango==4.2rc1 \\\n    --hash=sha256:00\n"
+            "./localpkg\n-e .\n--editable=.\n-r other.txt\n--requirement other.txt\n"
+            "git+https://example.com/x.git\nrequests>=2\nsix==1.*\nbad==not-a-version\n"
             "evil==1.0 @ https://example.com/evil.tar.gz\n")
-        self.assertEqual([text for _, text in given], ["flask==2.0.0\ndjango==4.2\n"])
+        self.assertEqual([text for _, text in given], ["flask==2.0.0\ndjango==4.2rc1\n"])
         self.assertTrue({"--no-deps", "--disable-pip"} <= set(given[0][0]))
-        self.assertEqual(status["note"], "7 requirement line(s) without an exact == pin were not checked")
+        self.assertIn("NOT CHECKED: 10 requirement(s)", status["note"])
         self.assertEqual(findings[0]["locations"][0]["path"], "requirements.txt")
 
-    def test_two_versions_of_one_package_are_audited_in_separate_runs(self):
-        given, _, _ = self.audit("a==1 ; python_version < '3'\nA==2 ; python_version >= '3'\nb_c==3\n")
-        self.assertEqual([text for _, text in given], ["a==1\nb-c==3\n", "a==2\n"])
+    def test_versions_of_one_package_are_audited_separately_up_to_a_cap(self):
+        given, status, _ = self.audit("b_c==3\n" + "".join("A==%d\n" % i for i in range(9)))
+        self.assertEqual([text for _, text in given][:2], ["b-c==3\na==0\n", "a==1\n"])
+        self.assertEqual(len(given), scan.PIP_AUDIT_VERSIONS)
+        self.assertIn("NOT CHECKED: 4 requirement(s)", status["note"])
 
-    def test_a_file_without_pins_is_skipped_not_reported_clean(self):
+    def test_nothing_checked_is_never_reported_as_ran(self):
         given, status, _ = self.audit("flask\n")
         self.assertEqual((given, status["status"]), ([], "skipped"))
+        _, status, _ = self.audit("flask==2.0.0\n", output="Traceback ...")
+        self.assertEqual(status["status"], "failed")
+        self.assertIn("did not finish for requirements.txt", status["note"])
+        _, status, _ = self.audit("flask==2.0.0\n",
+                                  output='{"dependencies": [{"name": "flask", "skip_reason": "not on PyPI"}]}')
+        self.assertEqual(status["status"], "skipped")
+
+    def test_a_crafted_long_line_does_not_stall_the_pattern(self):
+        start = time.monotonic()
+        scan.exact_pins("a" + " " * 1_000_000 + "!\n" + ("a" + " " * 1900 + "!\n") * 200)
+        self.assertLess(time.monotonic() - start, 5)
 
 
+@unittest.skipUnless(os.environ.get("AGENT_AUDIT_ONLINE") and shutil.which("osv-scanner"),
+                     "set AGENT_AUDIT_ONLINE=1 with osv-scanner installed to query OSV")
 class OsvLiveTest(unittest.TestCase):
     def scan_copy(self, name):
         d = tempfile.mkdtemp()
