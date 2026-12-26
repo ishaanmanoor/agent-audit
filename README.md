@@ -205,6 +205,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [infrastructure](packs/infrastructure/PACK.md) | Dockerfile, Compose, Kubernetes manifests, Terraform `.tf` files | container privileges, host access, public exposure, IAM scope, plaintext secrets, retention |
 | [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners, coding agents on untrusted events |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
+| [llm-app](packs/llm-app/PACK.md) | Anthropic, OpenAI, Google GenAI, LangChain, LlamaIndex, Vercel AI SDK or LiteLLM packages | model output in code, SQL, HTML and redirects, tool permissions, prompt injection impact, shared caches, client-side keys, spend limits |
 
 Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -216,7 +217,7 @@ AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV wit
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|redis-app|mongodb-app|sql-orm-app|firebase-app|hosted-backends-app|mcp-server-app|github-actions-app|fail-open-app|injection-bait-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|redis-app|mongodb-app|sql-orm-app|firebase-app|hosted-backends-app|mcp-server-app|llm-app|github-actions-app|fail-open-app|injection-bait-app`.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.
