@@ -5,6 +5,7 @@
 - `scripts/scan.py` (2): semgrep, osv, gitleaks, codeql, pack scripts -> `.security-audit/candidates/`; `sbom.cdx.json` via `lib/sbom.py` (lockfile parsers, CycloneDX check).
 - `scripts/lib/manifests.py`: direct dependencies and lockfile staleness for `packs/core/checks/supply_chain.py`.
 - `scripts/triage.py` (5): validate, fingerprint, merge, suppress and scoped `accepted_risks` (drop or `lower_to`), rank -> `findings.json`; `changes` compares with `previous/` (new, persisting, fixed + fix-check verdicts).
+- `scripts/brief.py`: one area's entry points and findings, a line each. Its views live in `lib/digest.py`, which recon and scan also print from. `tests/test_brief.py`.
 - `scripts/report.py` (6a): `security-report.md`, `entry-points.json` (recon `entries` + reviewer `coverage.json`, merged in `lib/coverage.py`). `sarif.py`: SARIF. Both label findings with OWASP and CWE Top 25 categories from `lib/standards.py` (CWE lookup only, never changes severity). `file_issues.py`: issues and draft advisories (dry run unless `--apply`).
 - `scripts/probe.py` + `scripts/lib/live.py` (4): every live request goes through `LiveClient` (allowlist, budget, log).
 - `scripts/lib/diff.py`: diff mode (`recon.py --diff`): merge base, changed hunks, base export; scan.py and triage.py read `recon.json` `diff`. `tests/test_diff.py`.
