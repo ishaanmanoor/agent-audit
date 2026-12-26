@@ -19,7 +19,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import diff, miniyaml, sbom  # noqa: E402
+from lib import diff, digest, miniyaml, sbom  # noqa: E402
 from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, inside, is_excluded,  # noqa: E402
                         iter_files, load_config, SOURCE_EXTS,
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
@@ -874,6 +874,11 @@ def main():
             line += " - install: %s" % t["install"]
         print(line)
     print("Wrote %d scanner findings to %s" % (len(clean), os.path.join(cand_dir, "scanners.json")))
+    for path in sorted(glob.glob(os.path.join(cand_dir, "pack-*.json"))):
+        clean += [f for f in read_json(path, []) if not validate(f)]
+    if clean:
+        print("Candidates by area, pack scripts included (triage merges repeats):")
+        print("\n".join(digest.area_counts(clean) + ["Worst first:"] + digest.grouped(clean, 10)))
 
 
 if __name__ == "__main__":

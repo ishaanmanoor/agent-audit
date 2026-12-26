@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import coverage, diff, miniyaml  # noqa: E402
+from lib import coverage, diff, digest, miniyaml  # noqa: E402
 from lib.findings import redact  # noqa: E402
 from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
                         iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
@@ -299,7 +299,10 @@ def summary(r):
     if r["diff"]:
         lines.append("Diff mode: %d files changed since %s (%s), %d deleted" % (
             len(r["diff"]["files"]), r["diff"]["base_ref"], r["diff"]["base"][:10], len(r["diff"]["deleted"])))
-    lines.append("Entry points: %d found in %d files (pattern based; check for more)" % (r["entries_total"], len(r["entry_points"])))
+    lines.append("Entry points: %d found (pattern based; check for more)" % r["entries_total"])
+    if r["entries"]:
+        lines.append("  By kind: %s" % digest.entry_counts(r["entries"]))
+        lines += digest.top_files(r["entries"])
     if r["instructions"]:
         lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
     lines.append("Packs loaded:")
