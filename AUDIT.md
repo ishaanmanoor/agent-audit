@@ -415,6 +415,26 @@ a suppression or an `accepted_risks` entry yourself. Accepting a risk is the own
 An `accepted_risks` entry with `lower_to` keeps the finding at the lower severity with its reason
 (`accepted_risk` in findings.json); report it as lowered by the owner, not as your own rating.
 
+### Rules for this project's own bugs
+
+When a confirmed high or critical finding has a recognisable code pattern, you may turn it into a
+Semgrep rule that finds its copies and stops it coming back. Write two files, named after the
+finding's fingerprint or a short slug (lowercase letters, digits and dashes):
+
+- `.security-audit/rules/<id>.yml`: one rule whose `id` is `<id>`. Add
+  `metadata: {agent_audit: {area: <the finding's area>}}` so its hits merge with the finding.
+- `.security-audit/rules/<id>.<ext>`: a test with the bug under a `ruleid: <id>` comment and the
+  fixed form under an `ok: <id>` comment. Write a minimal example; copy no secrets.
+
+```sh
+python3 AGENT_AUDIT_ROOT/scripts/scan.py <project> --only local-rules
+python3 AGENT_AUDIT_ROOT/scripts/triage.py <project>
+```
+
+A rule that fails its own test is reported and not used: fix it or delete it. New hits are
+`suspected` variants; review each like any other candidate. If the rule is worth keeping, tell the
+user how to add it (README, "Project rules"); don't copy it into the project yourself.
+
 ### Fix review
 
 When a previous run is archived in `.security-audit/previous/`, triage compares the two and
