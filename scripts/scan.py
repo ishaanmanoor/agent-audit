@@ -19,11 +19,11 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import diff, digest, miniyaml, sbom  # noqa: E402
+from lib import diff, digest, localrules, miniyaml, sbom  # noqa: E402
 from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, inside, is_excluded,  # noqa: E402
                         iter_files, load_config, SOURCE_EXTS,
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
-from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
+from lib.findings import jwt_roles, redact, redact_finding, untrusted, validate  # noqa: E402
 
 INSTALL_HINTS = {
     "semgrep": "pipx install semgrep  (or: pip install semgrep, brew install semgrep)",
@@ -117,17 +117,18 @@ def short_title(text, limit=100):
 
 # --- semgrep ---
 
-def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
+def semgrep(project, packs, cfg, raw_dir, offline, changes=None, rules=None):
+    """rules: run only these rule files, instead of the packs and the registry."""
     exe = which("semgrep")
     if not exe:
         return None, []
-    configs = []
-    for pack in packs:
+    configs = list(rules or [])
+    for pack in packs if not rules else ():
         rules_dir = os.path.join(TOOLKIT_ROOT, "packs", pack, "checks", "semgrep")
         if glob.glob(os.path.join(rules_dir, "*.yml")) or glob.glob(os.path.join(rules_dir, "*.yaml")):
             configs.append(rules_dir)
     registry = (cfg.get("scanners") or {}).get("semgrep_registry", ["p/default"])
-    if not offline:
+    if not offline and not rules:
         configs += list(registry or [])
     if not configs:
         return {"status": "skipped", "note": "no rules for loaded packs"}, []
@@ -173,7 +174,7 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
         data, out, err2 = run(local)
         fallback = "registry rules unavailable, ran local rules only"
         err = err2 or err
-    write_text(os.path.join(raw_dir, "semgrep.json"), out or "")
+    write_text(os.path.join(raw_dir, "local-rules.json" if rules else "semgrep.json"), out or "")
     if data is None:
         if "CertOpenSystemStore" in (err or ""):
             return {"status": "failed", "note": "semgrep could not open the Windows certificate store. This happens "
@@ -185,8 +186,8 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
     findings = []
     for r in data.get("results", []):
         extra = r.get("extra", {})
-        meta = extra.get("metadata", {}) or {}
-        ours = meta.get("agent_audit") or {}
+        meta = extra.get("metadata") if isinstance(extra.get("metadata"), dict) else {}
+        ours = meta.get("agent_audit") if isinstance(meta.get("agent_audit"), dict) else {}
         cwes = cwe_list(meta)
         sev = ours.get("severity") or {"ERROR": "high", "WARNING": "medium", "INFO": "low"}.get(extra.get("severity", ""), "medium")
         conf = ours.get("confidence") or ("likely" if str(meta.get("confidence", "")).upper() == "HIGH" else "suspected")
@@ -234,6 +235,34 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
     if errs:
         status["note"] = "; ".join(filter(None, [status.get("note"), "%d rule/parse errors (see raw/semgrep.json)" % len(errs)]))
     return status, findings
+
+
+def local_rules(project, cfg, raw_dir, changes=None):
+    """Rules written for this project's own bugs, once each passes its test. None when there are none."""
+    with tempfile.TemporaryDirectory() as tmp:
+        ids, bad = localrules.collect(project, tmp)
+        if not ids and not bad:
+            return None
+        exe = which("semgrep")
+        if not exe:
+            return {"status": "missing", "install": INSTALL_HINTS.get("semgrep", "")}, []
+        for rule in localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300)[1]):
+            bad[rule] = "fails its own test"
+        good = [rule for rule in ids if rule not in bad]
+        status, found = {"status": "ran", "findings": 0}, []
+        if good:
+            status, found = semgrep(project, [], cfg, raw_dir, True, changes,
+                                    rules=[os.path.join(tmp, rule + ".yml") for rule in good])
+    status.pop("configs", None)
+    for f in found:
+        rule = f["evidence"].rsplit(".", 1)[-1].rsplit("/", 1)[-1].rsplit(" ", 1)[-1]
+        f.update(rule_id="local." + rule, pack="core", evidence="project rule " + rule,
+                 confidence="suspected", severity=min(f["severity"], "high", key=lambda s: -SEVERITIES.index(s)))
+    status["rules"] = good
+    if bad:
+        notes = "; ".join("%s: %s" % (untrusted(rule), why) for rule, why in sorted(bad.items())[:10])
+        status["note"] = "; ".join(filter(None, [status.get("note"), "%d rules not used (%s)" % (len(bad), notes)]))
+    return status, found
 
 
 # --- gitleaks ---
@@ -769,7 +798,7 @@ def main():
     configure_stdout()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("project", nargs="?", default=".")
-    ap.add_argument("--only", help="comma list: semgrep,gitleaks,osv-scanner,npm-audit,pip-audit,codeql,packs")
+    ap.add_argument("--only", help="comma list: semgrep,gitleaks,osv-scanner,npm-audit,pip-audit,codeql,packs,local-rules")
     ap.add_argument("--offline", action="store_true", help="skip Semgrep registry rulesets")
     ap.add_argument("--codeql-build", action="append", default=[], metavar="LANG=CMD",
                     help="let CodeQL build a compiled language with this command (runs the project's build; "
@@ -794,6 +823,20 @@ def main():
         return only is None or name in only
 
     tools, findings = [], []
+    if want("local-rules"):
+        result = local_rules(project, cfg, raw_dir, changes)
+        status, found = result or ({"status": "none"}, [])
+        for f in found:
+            redact_finding(f)
+        found = [f for f in found if not validate(f)]
+        write_json(os.path.join(cand_dir, "local-rules.json"), found)
+        if result:
+            tools.append(dict(status, name="local-rules"))
+        if only == {"local-rules"}:  # a rerun after writing a rule: keep the earlier scan's files
+            print("Project rules: %s, %d candidates%s" % (
+                status["status"], len(found), " - " + status["note"] if status.get("note") else ""))
+            print("\n".join(digest.grouped(found, 20)))
+            return
 
     def record(name, result):
         status, found = result
@@ -874,7 +917,7 @@ def main():
             line += " - install: %s" % t["install"]
         print(line)
     print("Wrote %d scanner findings to %s" % (len(clean), os.path.join(cand_dir, "scanners.json")))
-    for path in sorted(glob.glob(os.path.join(cand_dir, "pack-*.json"))):
+    for path in sorted(glob.glob(os.path.join(cand_dir, "pack-*.json"))) + [os.path.join(cand_dir, "local-rules.json")]:
         clean += [f for f in read_json(path, []) if not validate(f)]
     if clean:
         print("Candidates by area, pack scripts included (triage merges repeats):")
