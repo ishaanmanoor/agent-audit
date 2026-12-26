@@ -132,6 +132,135 @@ class SupplyChainTest(unittest.TestCase):
         self.write("pyproject.toml", "[project]\ndependencies = [\"flask>=3\"]\n")
         self.assertEqual(self.hits(), [])
 
+    def stale(self):
+        return [f["description"].split(" for: ")[1].split(". ")[0] for f in self.found()
+                if "out of date" in f["title"]]
+
+    def test_js_lockfiles_out_of_date_and_registries(self):
+        deps = {"lodash": "^4.17.21", "@acme/ui": "^1.0.0", "@other/lib": "^1.0.0", "esbuild": "^0.20.0"}
+        pnpm = "lockfileVersion: '6.0'\n\nimporters:\n\n  .:\n    dependencies:\n" + "".join(
+            "      '%s':\n        specifier: %s\n        version: 1.0.0\n" % kv for kv in deps.items()) + (
+            "\npackages:\n\n  /esbuild@0.20.0:\n    resolution: {integrity: sha512-x}\n    requiresBuild: true\n"
+            "\n  /@acme/ui@1.0.0:\n    resolution: {integrity: sha512-x, tarball: https://npm.acme.example/ui.tgz}\n"
+            "\n  /@other/lib@1.0.0:\n    resolution: {integrity: sha512-x, tarball: https://npm.other.example/l.tgz}\n")
+        pnpm13 = "---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies: {}\n\n---\n" + json.dumps({
+            "projects": {".": {"dependencies": {n: s if n == "esbuild" else {"specifier": s, "version": "1.0.0"}
+                                                 for n, s in deps.items()}}},
+            "packages": {"@acme/ui@1.0.0": {"tarball": "https://npm.acme.example/ui.tgz"},
+                         "@other/lib@1.0.0": {"tarball": "https://npm.other.example/l.tgz"}}}, indent=1)
+        yarn1 = "# yarn lockfile v1\n\n" + "".join(
+            '"%s@%s":\n  version "1.0.0"\n  resolved "https://%s/x.tgz#abc"\n\n' % (n, s, {
+                "@acme/ui": "npm.acme.example", "@other/lib": "npm.other.example"}.get(n, "registry.yarnpkg.com"))
+            for n, s in deps.items())
+        berry = "__metadata:\n  version: 8\n\n" + "".join(
+            '"%s@npm:%s":\n  version: 1.0.0\n  resolution: "%s@npm:1.0.0%s"\n\n' % (n, s, n, {
+                "@acme/ui": "::__archiveUrl=https%3A%2F%2Fnpm.acme.example%2Fui.tgz",
+                "@other/lib": "::__archiveUrl=https%3A%2F%2Fnpm.other.example%2Fl.tgz"}.get(n, "")) for n, s in deps.items())
+        bun = '{"workspaces": {"": {"dependencies": %s,},},\n "packages": {\n%s}}' % (json.dumps(deps), "".join(
+            '"%s": ["%s@1.0.0", "%s", {}, "sha512-x"],\n' % (n, n, {
+                "@acme/ui": "https://npm.acme.example/ui.tgz", "@other/lib": "https://npm.other.example/l.tgz"}.get(n, ""))
+            for n in deps))
+        for lock, text in (("pnpm-lock.yaml", pnpm), ("pnpm-lock.yaml", pnpm13), ("yarn.lock", yarn1),
+                           ("yarn.lock", berry), ("bun.lock", bun)):
+            with self.subTest(lock=lock, start=text[:20]):
+                self.write(".npmrc", "@acme:registry=https://npm.acme.example/\n")
+                self.write(lock, text)
+                self.write("package.json", {"dependencies": deps})
+                want = [("confusion", lock)] + ([("install-script", "package.json")] if text is pnpm else [])
+                found = self.found()
+                self.assertEqual(sorted((f["rule_id"].split(".")[-1], f["locations"][0]["path"]) for f in found), want)
+                self.assertEqual(found[-1]["locations"][0]["symbol"], "@other")
+                self.write("package.json", {"dependencies": dict(deps, lodash="^5.0.0")})
+                self.assertEqual(self.stale(), ["lodash"])
+            os.remove(os.path.join(self.p, lock))
+
+    def test_yarn_workspaces_resolutions_and_strangers_are_not_stale(self):
+        self.write("package.json", {"workspaces": ["packages/*"], "resolutions": {"a/**/left": "2.0.0"},
+                                    "dependencies": {"left": "^1.0.0", "@my/b": "1.0.0"}})
+        self.write("packages/b/package.json", {"name": "@my/b", "dependencies": {"right": "^1.0.0"}})
+        self.write("packages/b/example/package.json", {"dependencies": {"stranger": "^1.0.0"}})
+        self.write("yarn.lock", 'other@^1.0.0:\n  version "1.0.0"\n')
+        self.assertEqual(self.stale(), ["right"])
+
+    def test_python_locks_and_lookalikes_in_pyproject(self):
+        self.write("pyproject.toml", """[project]
+name = "app"
+dependencies = [
+    "flask[async]>=3",  # web "quoted"
+    "reqeusts==2.31.0",
+    "Typing_Extensions==4.1.0",
+]
+[project.optional-dependencies]
+all = ["app[x]", "missing-one"]
+[dependency-groups]
+dev = [{include-group = "lint"}, "pytest"]
+[tool.other]
+list = ["not-a-dependency"]
+""")
+        self.write("uv.lock", "".join('[[package]]\nname = "%s"\nversion = "%s"\n\n' % p for p in (
+            ("flask", "3.0.0"), ("reqeusts", "2.31.0"), ("typing-extensions", "4.0.0"), ("pytest", "8.0.0"))))
+        self.assertEqual(self.stale(), ["Typing_Extensions, missing-one"])
+        self.assertEqual([h[2] for h in self.hits() if h[0] == "lookalike-name"],
+                         ["Dependency reqeusts is one edit from the popular package requests"])
+        # another project under the same root is not a member, even when its name is locked from the registry
+        self.write("vendored/pyproject.toml", '[project]\nname = "flask"\ndependencies = ["werkzeug"]\n')
+        self.assertEqual(len(self.stale()), 1)
+        with open(os.path.join(self.p, "uv.lock"), "a", encoding="utf-8") as fh:
+            fh.write('[[package]]\nname = "flask"\nversion = "1.0.0"\nsource = { editable = "vendored" }\n')
+        self.assertIn("werkzeug", self.stale())
+
+    def test_pipfile_lock(self):
+        self.write("Pipfile", '[packages]\nflask = "*"\nlocal = {path = "."}\n[requires]\npython_version = "3.12"\n')
+        self.write("Pipfile.lock", {"default": {"flask": {"version": "==3.0.0"}}, "develop": {}})
+        self.assertEqual(self.hits(), [])
+        self.write("Pipfile", '[packages]\nflask = "*"\nredis = "*"\n')
+        self.assertEqual(self.stale(), ["redis"])
+
+    def test_cargo(self):
+        self.write("Cargo.toml", """[package]
+name = "app"
+[dependencies]
+serde = "1"
+alias = { package = "real", version = "1" }
+shared.workspace = true
+moving = { git = "https://example.com/m" }
+[dependencies.fixed]
+git = "https://example.com/f"
+rev = "%s"
+""" % SHA)
+        self.write("src/main.rs", "fn main() {}\n")
+        self.assertEqual(sorted(h[0] for h in self.hits()), ["lockfile", "unpinned-source"])
+        lock = "".join('[[package]]\nname = "%s"\nversion = "1.0.0"\n\n' % n
+                       for n in ("app", "real", "moving", "fixed"))
+        self.write("Cargo.lock", lock)
+        self.assertEqual(self.stale(), ["serde"])
+        self.assertEqual([f["locations"][0]["symbol"] for f in self.found() if "source" in f["rule_id"]], ["moving"])
+
+    def test_bundler(self):
+        self.write("Gemfile", 'gem "rails", "~> 7.1"\ngem "moving",\n  github: "a/b"\n'
+                              'gem "fixed", git: "https://example.com/f", ref: "%s"\n' % SHA)
+        self.assertEqual(sorted(h[0] for h in self.hits()), ["lockfile", "unpinned-source"])
+        self.write("Gemfile.lock", "DEPENDENCIES\n  fixed!\n  moving!\n\nBUNDLED WITH\n   2.5.0\n")
+        self.assertEqual(self.stale(), ["rails"])
+        self.write("Gemfile", 'if ENV["X"]\n  gem "rails"\nend\n')
+        self.assertEqual(self.hits(), [])
+
+    def test_composer(self):
+        manifest = {"type": "project", "require": {"php": "^8.2", "a/one": "^1.0", "a/moving": "dev-main",
+                    "a/fixed": "dev-main#" + SHA}, "require-dev": {"roave/security-advisories": "dev-latest"}}
+        self.write("composer.json", manifest)
+        self.assertEqual(sorted(h[0] for h in self.hits()), ["lockfile", "unpinned-source"])
+        self.write("composer.lock", {"packages": [{"name": "a/moving", "replace": {"A/Fixed": "*"}}],
+                                     "packages-dev": [{"name": "roave/security-advisories"}]})
+        self.assertEqual(self.stale(), ["a/one"])
+
+    def test_go(self):
+        self.write("go.mod", "module example.com/app\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/b v1.1.0 // indirect\n"
+                             "\texample.com/c v1.0.0\n)\n\nexclude example.com/d v1.0.0\n\nreplace example.com/c => ../c\n")
+        self.assertEqual([h[0] for h in self.hits()], ["lockfile"])
+        self.write("go.sum", "example.com/a v1.0.0 h1:x=\nexample.com/a v1.0.0/go.mod h1:x=\nexample.com/b v1.0.0/go.mod h1:x=\n")
+        self.assertEqual(self.stale(), ["example.com/b"])
+
 
 if __name__ == "__main__":
     unittest.main()
