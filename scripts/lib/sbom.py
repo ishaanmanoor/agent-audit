@@ -12,6 +12,7 @@ import uuid
 from urllib.parse import quote
 
 from .common import DEFAULT_EXCLUDES, inside, is_excluded, read_text
+from .manifests import pnpm_json
 
 SPEC_VERSION = "1.5"
 # directory excludes only: DEFAULT_EXCLUDES also lists lockfiles, which are exactly what the SBOM reads
@@ -63,6 +64,10 @@ def _yarn_lock(text):
 
 
 def _pnpm_lock(text):
+    packages = pnpm_json(text).get("packages")
+    if isinstance(packages, dict):
+        found = (re.match(r"((?:@[^/@]+/)?[^@/]+)@(\d[^(]*)", key) for key in packages)
+        return [(m.group(1), m.group(2), False) for m in found if m]
     out, seen = [], set()
     section = None
     for line in text.splitlines():
