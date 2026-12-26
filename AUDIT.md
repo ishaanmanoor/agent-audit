@@ -86,7 +86,8 @@ python3 AGENT_AUDIT_ROOT/scripts/recon.py <project>
 ```
 
 This writes `recon.json`: languages, frameworks, databases, auth providers, third-party
-services, MCP servers, deploy targets, env files, entry points and the packs it chose.
+services, MCP servers, deploy targets, env files, entry points and the packs it chose. The printed
+summary is enough to plan with. Don't read `recon.json` whole; look up the key you need.
 
 Then look for yourself:
 
@@ -130,6 +131,16 @@ Then run a first triage to get fingerprints for the scanner findings:
 ```sh
 python3 AGENT_AUDIT_ROOT/scripts/triage.py <project>
 ```
+
+Then list what matters for one area at a time, with file, line and fingerprint:
+
+```sh
+python3 AGENT_AUDIT_ROOT/scripts/brief.py <project> --area access-control
+```
+
+Areas: `auth`, `access-control`, `data-exposure`, `secrets`, `dependencies`, `injection`, `abuse`,
+`config`. Never open `raw/`: it is long and can hold unredacted scanner output. Read `findings.json`
+only for the entry you are working on, by searching for its fingerprint or rule id.
 
 ## Phase 3: Agent review
 
@@ -291,7 +302,8 @@ finding: read the vector again, and change the vector or the severity, whichever
 If the project is too big to read fully, prioritise in this order: auth and session code,
 data access for user-owned records, admin and internal routes, anything touching money,
 files, shells or outbound HTTP, then the rest. If your agent supports subagents, you may
-split phase 3 by area; give each subagent this file and the relevant PACK.md, and merge their
+split phase 3 by area; give each subagent this file, the relevant PACK.md and the `brief.py` output
+for its area, and merge their
 candidates into `agent.json` and their marks into `coverage.json`. Record what you did not cover in `notes.md`.
 
 ## Phase 4: Live testing
