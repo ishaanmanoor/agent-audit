@@ -35,6 +35,16 @@ def _git(git, project, args, config=()):
     return p.returncode, p.stdout.decode("utf-8", "replace")
 
 
+def git_text(project, args):
+    """Output of a read-only git command in the project, or "" when it fails."""
+    git = safe_which("git", project)
+    try:
+        code, out = _git(git, project, args) if git else (1, "")
+    except DiffError:
+        return ""
+    return out if code == 0 else ""
+
+
 def _no_filters(git, project):
     """Config that switches off the clean/smudge filters the repo declares; reading a diff can run them."""
     _, out = _git(git, project, ["config", "-z", "--name-only", "--get-regexp", r"^filter\."])

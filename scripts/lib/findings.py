@@ -87,7 +87,7 @@ _ASSIGN = re.compile(
 _URL_CREDS = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)([^@\s/]{3,})(@)")
 
 
-def _mask(value):
+def mask(value):
     return value[:4] + "...[redacted]"
 
 
@@ -95,9 +95,9 @@ def redact(text):
     if not text:
         return text
     for pat in _SECRET_PATTERNS:
-        text = pat.sub(lambda m: _mask(m.group(0)), text)
+        text = pat.sub(lambda m: mask(m.group(0)), text)
     text = _ASSIGN.sub(
-        lambda m: m.group(1) + (m.group(2) if m.group(2).endswith("[redacted]") or m.group(2).startswith(("process.env", "os.environ", "env(")) else _mask(m.group(2))),
+        lambda m: m.group(1) + (m.group(2) if m.group(2).endswith("[redacted]") or m.group(2).startswith(("process.env", "os.environ", "env(")) else mask(m.group(2))),
         text,
     )
     text = _URL_CREDS.sub(lambda m: m.group(1) + "[redacted]" + m.group(3), text)
@@ -136,10 +136,10 @@ def redact_finding(f):
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.(eyJ[A-Za-z0-9_-]{8,})\.[A-Za-z0-9_-]{8,}")
 
 
-def jwt_roles(text):
-    """Decoded 'role' claims of JWTs found in text."""
+def jwt_claims(text):
+    """Claims of the JWTs found in text, decoded offline and not verified."""
     import base64
-    roles = []
+    found = []
     for m in _JWT.finditer(text or ""):
         payload = m.group(1)
         try:
@@ -147,8 +147,32 @@ def jwt_roles(text):
         except (ValueError, TypeError):
             continue
         if isinstance(claims, dict):
-            roles.append(claims.get("role"))
-    return roles
+            found.append(claims)
+    return found
+
+
+def jwt_roles(text):
+    """Decoded 'role' claims of JWTs found in text."""
+    return [claims.get("role") for claims in jwt_claims(text)]
+
+
+def jwt_summary(text):
+    """'role service_role; expires 2030-03-17' for the first JWT in text, else ''. Never the token itself."""
+    import datetime
+    claims = next(iter(jwt_claims(text)), None)
+    if claims is None:
+        return ""
+    parts = ["%s %s" % (k, redact(" ".join(str(claims[k]).split()))[:60])
+             for k in ("role", "roles", "scope", "scp") if claims.get(k)] or ["no role or scope claim"]
+    try:
+        exp = datetime.datetime.fromtimestamp(claims["exp"], datetime.timezone.utc)
+        gone = exp < datetime.datetime.now(datetime.timezone.utc)
+        parts.append("%s %s" % ("expired" if gone else "expires", exp.date().isoformat()))
+    except KeyError:
+        parts.append("never expires")
+    except (TypeError, ValueError, OverflowError, OSError):
+        parts.append("unreadable expiry")
+    return "; ".join(parts)
 
 
 # --- fingerprints ---

@@ -23,7 +23,7 @@ from lib import diff, digest, miniyaml, sbom  # noqa: E402
 from lib.common import (TOOLKIT_ROOT, DEFAULT_EXCLUDES, SEVERITIES, configure_stdout, eprint, inside, is_excluded,  # noqa: E402
                         iter_files, load_config, SOURCE_EXTS,
                         out_dir, read_json, read_text, safe_which, write_json, write_text)
-from lib.findings import jwt_roles, redact, redact_finding, validate  # noqa: E402
+from lib.findings import jwt_roles, jwt_summary, mask, redact, redact_finding, validate  # noqa: E402
 
 INSTALL_HINTS = {
     "semgrep": "pipx install semgrep  (or: pip install semgrep, brew install semgrep)",
@@ -241,9 +241,53 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
 GITLEAKS_LOW_SIGNAL = {"generic-api-key"}
 
 
-def gitleaks_hit(r):
-    """What makes two reports the same secret in the same place: rule, path, line and redacted match."""
-    return (r.get("RuleID"), r.get("File", "").replace("\\", "/"), r.get("StartLine"), r.get("Match"))
+def leaked_secret(project, r):
+    """The secret behind a Gitleaks hit, read back from its commit or file; "" when it can't be found.
+
+    Gitleaks runs fully redacted so no secret reaches raw/. The value stays in memory: it tells secrets
+    apart and is never written anywhere."""
+    path = r.get("File", "").replace("\\", "/")
+    if r.get("Commit"):
+        text = diff.git_text(project, ["cat-file", "blob", "%s:%s" % (r["Commit"], path)])  # runs no textconv
+    else:
+        full = os.path.join(project, path)
+        text = read_text(full) if inside(project, full) else ""
+    first, last = int(r.get("StartLine") or 0), int(r.get("EndLine") or r.get("StartLine") or 0)
+    lines = text.encode("utf-8").split(b"\n")[first - 1:last] if first > 0 else []
+    if not lines or not r.get("StartColumn") or not r.get("EndColumn"):
+        return ""
+    block = b"\n".join(lines)
+    start, end = r["StartColumn"] - 1, len(block) - len(lines[-1]) + r["EndColumn"]
+    before, _, after = r.get("Match", "").partition("REDACTED")
+    # columns count bytes, and are one too high when the hit is not on the first line of its diff hunk
+    for shift in (0, 1):
+        lo = max(0, start - shift)
+        hit = block[lo:end - shift].decode("utf-8", "replace")
+        boundary = lo == 0 or not (block[lo - 1:lo].isalnum() or block[lo - 1:lo] == b"_")
+        if boundary and hit.startswith(before) and hit.endswith(after):
+            return hit[len(before):len(hit) - len(after)]
+    return ""
+
+
+def reachable_from(project, commit):
+    """'branch main, tag v1' for the refs whose history contains the commit."""
+    out = diff.git_text(project, ["for-each-ref", "--contains", commit, "--format=%(refname)",
+                                  "refs/heads", "refs/remotes", "refs/tags"])
+    names = []
+    for ref in out.splitlines():
+        _, kind, name = ref.split("/", 2)
+        if not name.endswith("/HEAD"):
+            names.append("%s %s" % ({"heads": "branch", "remotes": "remote branch", "tags": "tag"}[kind], name))
+    more = ", and %d more" % (len(names) - 8) if len(names) > 8 else ""
+    return ", ".join(names[:8]) + more if names else "no branch or tag"
+
+
+def current_line(project, path, secret):
+    """Line where the secret still is in the working tree, else None."""
+    full = os.path.join(project, path)
+    text = read_text(full) if secret and inside(project, full) else ""
+    at = text.find(secret) if secret else -1
+    return text.count("\n", 0, at) + 1 if at >= 0 else None
 
 
 def gitleaks(project, cfg, raw_dir, git, changes=None):
@@ -267,38 +311,57 @@ def gitleaks(project, cfg, raw_dir, git, changes=None):
         report = os.path.join(raw_dir, filename)
         if os.path.lexists(report):
             os.remove(report)
-        cmd = [exe, run_mode, "--report-format", "json", "--report-path", report, "--redact=80",
+        cmd = [exe, run_mode, "--report-format", "json", "--report-path", report, "--redact=100",
                "--no-banner", "--exit-code", "0", "--log-level", "error"] + extra + ["."]
         code, out, err = run_cmd(cmd, project, 900, env=diff.safe_env(project, filters=bool(changes)))
         found = read_json(report, None)
         if found is None:
             return {"status": "failed", "note": (err or out).strip()[-300:]}, []
-        if changes and run_mode == "dir":  # dir mode reads the whole tree, including what the range found
-            seen = {gitleaks_hit(r) for r in data}
-            found = [r for r in found
-                     if gitleaks_hit(r)[1] in changes["files"] and gitleaks_hit(r) not in seen]
+        if changes and run_mode == "dir":  # dir mode reads the whole tree
+            found = [r for r in found if r.get("File", "").replace("\\", "/") in changes["files"]]
         data.extend(found)
     findings = []
     excludes = DEFAULT_EXCLUDES + list(cfg.get("exclude") or [])
-    for r in data:
-        if is_excluded(r.get("File", "").replace("\\", "/"), excludes):
-            continue  # dir mode has no exclude flag; drop our own output, deps, builds
-        rule = r.get("RuleID", "secret")
-        low = rule in GITLEAKS_LOW_SIGNAL
-        if rule == "jwt" and not r.get("Commit"):
-            lines = read_text(os.path.join(project, r.get("File", ""))).splitlines()
-            start = max(1, int(r.get("StartLine") or 1))
-            roles = jwt_roles("\n".join(lines[start - 1:start + 1]))
-            if roles and all(role in ("anon", "authenticated") for role in roles):
-                continue  # Supabase anon/publishable keys are meant to ship to clients
-        commit = r.get("Commit", "")
+    groups = {}  # one per distinct secret, however many commits and files it is in
+    for r in sorted(data, key=lambda r: (r.get("Date") or "9", r.get("File", ""), r.get("StartLine") or 0)):
         path = r.get("File", "").replace("\\", "/")
-        evidence = "gitleaks rule %s" % rule
-        if commit:
-            evidence += ", commit %s on %s" % (commit[:10], (r.get("Date") or "?")[:10])
+        if is_excluded(path, excludes):
+            continue  # dir mode has no exclude flag; drop our own output, deps, builds
+        rule, secret = r.get("RuleID", "secret"), leaked_secret(project, r)
+        roles = jwt_roles(secret) if rule == "jwt" else []
+        if roles and all(role in ("anon", "authenticated") for role in roles):
+            continue  # Supabase anon/publishable keys are meant to ship to clients
+        key = (rule, secret) if secret else (rule, path, r.get("StartLine"), r.get("Match"))
+        groups.setdefault(key, (secret, []))[1].append(r)
+    for secret, hits in groups.values():
+        rule, what = hits[0].get("RuleID", "secret"), hits[0].get("Description") or hits[0].get("RuleID", "secret")
+        low = rule in GITLEAKS_LOW_SIGNAL
+        origin = next((r for r in hits if r.get("Commit")), None)  # hits are oldest first
+        places = {}
+        for r in hits:
+            path, line = r.get("File", "").replace("\\", "/"), max(1, int(r.get("StartLine") or 1))
+            now = current_line(project, path, secret) if r.get("Commit") else line
+            loc = {"path": path, "start_line": now or line,
+                   "end_line": (now or line) + max(0, int(r.get("EndLine") or 0) - int(r.get("StartLine") or 0)),
+                   "snippet": redact(r.get("Match", "").replace("REDACTED", mask(secret) if secret else "[redacted]"))[:400]}
+            if not now:  # that line of today's file is something else, so anchor on the commit
+                loc["symbol"] = "commit %s:%s:%d" % (r["Commit"][:10], path, line)
+            places.setdefault(path, (0 if now else 1, loc))
+        ranked = sorted(places.values(), key=lambda p: p[0])  # files that still hold it first
+        gone = ranked[0][0] == 1
+        evidence = []
+        if origin:
+            evidence.append("commit %s on %s, reachable from %s" % (
+                origin["Commit"][:10], (origin.get("Date") or "?")[:10], reachable_from(project, origin["Commit"])))
+            evidence.append("no longer in the current files" if gone else "still in the current files")
+        evidence.append("gitleaks rule %s" % rule)
+        claims = jwt_summary(secret)
+        if claims:
+            evidence.append("JWT claims, decoded but not verified: %s" % claims)
         f = {
             "rule_id": "gitleaks:" + rule.lower(),
-            "title": "Secret in source: %s" % (r.get("Description") or rule)[:90],
+            "title": ("Secret in git history, commit %s: %s" % (origin["Commit"][:10], what) if gone else
+                      "Secret in source: %s" % what)[:120],
             "severity": "medium" if low else "high",
             "confidence": "suspected" if low else "likely",
             "area": "secrets",
@@ -306,18 +369,15 @@ def gitleaks(project, cfg, raw_dir, git, changes=None):
             "source": "scanner",
             "tool": "gitleaks",
             "cwe": ["CWE-798"],
-            "locations": [{
-                "path": path,
-                "start_line": max(1, int(r.get("StartLine") or 1)),
-                "end_line": max(1, int(r.get("EndLine") or r.get("StartLine") or 1)),
-                "snippet": redact(r.get("Match", ""))[:400],
-            }],
-            "description": "%s found by gitleaks%s." % (r.get("Description") or rule, " in git history" if commit else ""),
+            "locations": [loc for _, loc in ranked[:20]],
+            "description": "%s found by gitleaks%s." % (what, " in git history" if origin else ""),
             "impact": "Anyone with read access to the code or its history can use this credential.",
-            "fix": "Rotate the credential first, then remove it from the code and load it from the environment or a secret manager. If it is in git history, rotation is the fix; rewriting history is optional.",
-            "evidence": evidence,
+            "fix": "Revoke it with whoever issued it and issue a new one; do not test whether it still works. Then "
+                   "load the new one from the environment or a secret manager%s. Rewriting git history is optional and "
+                   "does not replace revoking." % ("" if gone else ", and remove it from the code"),
+            "evidence": "; ".join(evidence),
         }
-        if changes and commit:
+        if changes and origin:
             f["introduced_by_change"] = True
         findings.append(f)
     return {"status": "ran", "mode": mode, "findings": len(findings)}, findings

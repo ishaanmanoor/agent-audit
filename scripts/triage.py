@@ -82,6 +82,8 @@ def near(a, b):
         return False
     (sa, ea), (sb, eb) = _lines(a), _lines(b)
     same_tool = a.get("tool") == b.get("tool") and a.get("source") == b.get("source")
+    if same_tool and a.get("tool") == "gitleaks" and la.get("symbol") != lb.get("symbol"):
+        return False  # different secrets: a rotated key sat on the same line in another commit
     if same_tool and a["source"] == "scanner" and sa is not None and sb is not None:
         # one scanner, overlapping rules on the same lines; registry areas are unreliable
         return sa <= eb and sb <= ea
