@@ -132,6 +132,13 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 - **Look for:** mass assignment (`User.update(req.body)`, `Object.assign(user, req.body)`, `**request.json`) that lets a user set `role`, `isAdmin`, `tenantId`, `ownerId`, `credits`; role taken from client-supplied claims or headers.
 - **Fix:** allowlist writable fields; derive role from the server-side session.
 
+#### core.authz.path-block-list
+- **Area:** access-control. **Severity guide:** high when the blocked path holds secrets, other users' data or an admin function; medium otherwise.
+- **Look for:** a path or URL denied by comparing strings (`if (name === 'config.json')`, a `startsWith('/admin')` guard, a list of forbidden files) while the file system or router accepts other spellings of the same place: `./` and `//`, `x/../`, percent-encoding decoded after the check, another letter case (Windows and default macOS volumes), a trailing dot or space, `::$DATA` and short names (Windows), backslashes (Windows), symlinks, a trailing slash the router ignores.
+- **Confirm by:** naming one spelling that passes the comparison and still opens the file or reaches the handler, on the operating system or router this project runs on.
+- **Not a finding when:** access is an allowlist of exact names, the resolved canonical path (`realpath`, matching the file system's case rules) is what gets compared, or the protected thing is outside every directory the request can reach.
+- **Fix:** allow instead of block: resolve to the canonical path first, then check it against what may be served, or keep protected files out of the served tree.
+
 #### core.auth.session
 - **Area:** auth. **Severity guide:** high for forgeable sessions; medium for missing cookie flags on session cookies.
 - **Look for:** JWT verified with `decode` instead of `verify`, `algorithms` not pinned or `none` allowed, hardcoded or fallback signing secrets (`process.env.JWT_SECRET || "secret"`), session cookies without `HttpOnly`/`Secure`/`SameSite`, tokens in URLs or localStorage for high-value apps, no session invalidation on logout or password change, predictable tokens (`Math.random`, `uuid v1`, timestamps) for reset links or API keys.
@@ -157,10 +164,16 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 ### Abuse
 
 #### core.abuse.missing-rate-limit
-- **Area:** abuse. **Severity guide:** medium for login, signup, password reset, OTP and invite endpoints; medium for endpoints that spend money (LLM calls, SMS, email); otherwise not reported.
-- **Look for:** no rate limiting middleware, gateway rule or provider setting on those endpoints.
-- **Not a finding when:** the platform or auth provider limits it (Supabase Auth, Clerk, Cloudflare rules). Say where you saw that.
-- **Fix:** per-IP and per-account limits on those routes.
+- **Area:** abuse. **Severity guide:** medium for login, signup, password reset, OTP and invite endpoints, and any other endpoint that checks a password; medium for endpoints that spend money (LLM calls, SMS, email); otherwise not reported.
+- **Look for:** no rate limiting middleware, gateway rule or provider setting on those endpoints. Login is not the only password check: search for every call that compares one (`bcrypt.compare`, `verify_password`, `check_password`, `authenticate`), such as changing the email or password, deleting the account, re-authentication before a sensitive action, HTTP basic auth and token exchange. Each needs a limit, and a stolen session can guess the password through any that lacks one.
+- **Not a finding when:** the platform or auth provider limits it (Supabase Auth, Clerk, Cloudflare rules), or a limiter keyed by the account covers that route. Say where you saw that.
+- **Fix:** per-IP and per-account limits on those routes; count failures per account across all of them.
+
+#### core.abuse.rate-limit-address-key
+- **Area:** abuse. **Severity guide:** medium where the limit protects a password, code or paid call; otherwise not reported.
+- **Look for:** a limit or block list keyed by the full client address (`req.ip`, `REMOTE_ADDR`, `X-Real-IP`) on a service reachable over IPv6. One client usually holds a whole /64, so it can use a new address for every attempt.
+- **Not a finding when:** IPv6 addresses are cut to a network prefix (/64 or shorter) before counting, the limiter does that itself (check the installed version and whether a custom key function bypasses it), a second limit keyed by account or target also applies, or the service is not reachable over IPv6.
+- **Fix:** key IPv6 clients by prefix, and add a per-account limit.
 
 #### core.abuse.non-atomic-state-change
 - **Area:** abuse. **Severity guide:** high when concurrent or repeated requests create money, credits, points or stock, or let a one-time token (invite, coupon, gift card, reset link, OTP) be used more than once; medium when only a quota or limit can be overrun.
@@ -168,6 +181,13 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 - **Confirm by:** naming the read, the decision and the write as `file:line`, and the missing guard. A replay of the same request, or two requests in parallel, must end with more than one effect. For a token, one request is enough: it is accepted twice in a row.
 - **Not a finding when:** one statement does check and write (`UPDATE ... SET balance = balance - $1 WHERE id = $2 AND balance >= $1` with the row count checked, `UPDATE ... WHERE used_at IS NULL`); the read is `SELECT ... FOR UPDATE` (`select_for_update`, `with_lock`, `lock(:update)`, `with_for_update`, a Prisma interactive transaction) inside the same transaction as the write; a unique constraint or `INSERT ... ON CONFLICT DO NOTHING` makes the second attempt fail; a stored idempotency key with a unique index; a CHECK constraint (`balance >= 0`) makes the losing write fail; serializable isolation with retry. See `packs/sql-orm/PACK.md` for the ORM forms.
 - **Fix:** fold the check into the write, or lock the row for the whole transaction; add the unique constraint or idempotency key that makes a replay harmless.
+
+#### core.abuse.replay-encoding
+- **Area:** abuse. **Severity guide:** high when replaying grants money, access or a second use of a one-time token; medium otherwise.
+- **Look for:** single-use protection (a used-token table, nonce cache, idempotency key, webhook event store) that records the string as received while verification works on a decoded or normalised form of it. The same signed value then passes again with different text: base64 padding, the other alphabet or ignored characters, hex letter case, surrounding whitespace, reordered JSON keys, Unicode or email case folding, a malleable ECDSA signature used as the key.
+- **Confirm by:** naming a second spelling that verifies the same and is not found in the record of used values.
+- **Not a finding when:** the recorded key comes from the verified, decoded payload (its `jti`, id or nonce) or is a hash of the canonical bytes, or verification rejects every non-canonical encoding.
+- **Fix:** record an identifier taken from inside the verified payload, under a unique constraint.
 
 #### core.abuse.flow-and-bounds
 - **Area:** abuse. **Severity guide:** high when it moves money, grants access or skips payment, approval or verification; medium for limits and quotas.
