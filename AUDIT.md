@@ -385,6 +385,7 @@ python3 AGENT_AUDIT_ROOT/scripts/triage.py <project>
 ```
 
 It validates every candidate against the schema (fix any it lists as INVALID and re-run),
+names each verdict it could not apply (`VERDICT IGNORED`: correct the fingerprint and re-run),
 gives each finding a stable fingerprint from rule, file and code anchor, merges duplicates
 (same fingerprint, or the same spot reported by different tools), applies your verdicts and
 the config's `suppress` and `accepted_risks` lists, drops suspected lows, and ranks by severity then confidence.
