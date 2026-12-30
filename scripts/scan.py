@@ -481,6 +481,9 @@ def osv(project, cfg, raw_dir):
                     f["severity"] = "medium"
                 f["description"] += (" This is an indirect dependency and the project has no lockfile, so the "
                                      "version was resolved by osv-scanner and may differ from what gets installed.")
+            lock = os.path.join(project, src)
+            if inside(project, lock) and sbom.dev_only(lock, name):
+                rank_as_development(f, sev if best else "unrated")
             findings.append(f)
     cov = dependency_coverage(project, cfg, scanned)
     status = {"status": "ran", "findings": len(findings), "coverage": cov}
@@ -571,6 +574,15 @@ def dep_finding(tool, eco, name, ver, sev, ids, summaries, path):
         "evidence": "%s report" % tool,
         "_advisories": list(ids),
     }
+
+
+def rank_as_development(f, advisory):
+    """One level below a runtime dependency, with the advisory's own severity still in the title."""
+    f["severity"] = SEVERITIES[min(SEVERITIES.index(f["severity"]) + 1, len(SEVERITIES) - 1)]
+    f["title"] = ("Development-only, advisory %s: %s" % (advisory, f["title"]))[:120]
+    f["description"] += (" The lockfile lists it as a development dependency only, so it is ranked one level below "
+                         "the same advisory in a runtime dependency (advisory severity: %s). Build and CI machines "
+                         "still run it." % advisory)
 
 
 def npm_audit(project, raw_dir):
