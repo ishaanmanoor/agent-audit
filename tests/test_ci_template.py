@@ -43,6 +43,8 @@ class CiTemplateTest(unittest.TestCase):
         self.assertNotIn("${{", step.split("run: |", 1)[1])  # the ref goes through env, never into the script
         self.assertIn('git show "origin/${BASE_REF}:audit.config.yml"', step)
         self.assertIn("rm -f audit.config.yml audit.config.yaml", step)
+        self.assertIn("rm -rf .semgrep/agent-audit", step)
+        self.assertIn('git archive "origin/${BASE_REF}" .semgrep/agent-audit', step)
         self.assertLess(self.text.index("Use the base branch's"), self.text.index("python agent-audit/scripts/recon.py"))
 
     def test_raw_scanner_output_not_uploaded(self):

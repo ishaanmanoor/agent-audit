@@ -89,6 +89,11 @@ jobs:
           rm -f audit.config.yml audit.config.yaml
           git show "origin/${BASE_REF}:audit.config.yml" > audit.config.yml 2>/dev/null || rm -f audit.config.yml
           git show "origin/${BASE_REF}:audit.config.yaml" > audit.config.yaml 2>/dev/null || rm -f audit.config.yaml
+          # Same for the project's own rules: a PR must not switch off the rule that would catch it.
+          rm -rf .semgrep/agent-audit
+          if git cat-file -e "origin/${BASE_REF}:.semgrep/agent-audit" 2>/dev/null; then
+            git archive "origin/${BASE_REF}" .semgrep/agent-audit | tar -x
+          fi
 
       - name: Scan
         env:

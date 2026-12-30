@@ -105,6 +105,20 @@ On public repos, critical and high go to draft security advisories instead. Reru
 reopen and close issues by fingerprint, so nothing is filed twice. Needs the
 [GitHub CLI](https://cli.github.com) signed in.
 
+## Project rules
+
+The agent can turn a confirmed bug into a Semgrep rule with its own test, in `.security-audit/rules/`.
+To keep one, copy both files into the project and commit them:
+
+```sh
+mkdir -p .semgrep/agent-audit
+cp .security-audit/rules/<id>.* .semgrep/agent-audit/
+```
+
+Every scan, including the [CI template](ci/agent-audit-scan.yml), then runs it. A rule that fails its
+own test is skipped and named in the report's tool notes. On pull requests CI uses the base branch's
+rules, so a PR can't switch one off; a new rule starts working once it is merged.
+
 ## Code scanning (SARIF)
 
 ```sh

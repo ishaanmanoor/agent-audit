@@ -10,7 +10,7 @@ TOOLKIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 OUT_DIRNAME = ".security-audit"
 
 DEFAULT_EXCLUDES = [
-    ".git/**", "node_modules/**", ".security-audit/**", "dist/**", "build/**", ".next/**",
+    ".git/**", "node_modules/**", ".security-audit/**", ".semgrep/agent-audit/**", "dist/**", "build/**", ".next/**",
     "out/**", "coverage/**", "vendor/**", ".venv/**", "venv/**", "__pycache__/**",
     "*.min.js", "*.map", "*.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
 ]
