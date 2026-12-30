@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures", "python-deps")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import scan  # noqa: E402
+import triage  # noqa: E402
 
 
 def osv_package(name, version, vuln_ids, cvss="7.5"):
@@ -106,6 +107,34 @@ class OsvTest(unittest.TestCase):
         self.assertEqual(status["status"], "ran")
         self.assertEqual(status["coverage"]["not_checked"], ["pyproject.toml"])
         self.assertIn("NOT CHECKED (no lockfile): pyproject.toml", status["note"])
+
+
+class DevDependencyTest(unittest.TestCase):
+    def test_development_only_packages_are_labelled_and_ranked_below_runtime(self):
+        import json
+        packages = {"": {"name": "app"},
+                    "node_modules/runtime-lib": {"version": "1.0.0"},
+                    "node_modules/build-tool": {"version": "1.0.0", "dev": True},
+                    "node_modules/shared": {"version": "1.0.0"},
+                    "node_modules/build-tool/node_modules/shared": {"version": "2.0.0", "dev": True}}
+        # a real lockfile is often past 1 MB
+        packages.update({"node_modules/filler-%d" % n: {"version": "1.0.0", "integrity": "x" * 100}
+                         for n in range(8000)})
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "package-lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"lockfileVersion": 3, "packages": packages}, fh)
+            found = [osv_package(name, version, ["GHSA-1"], cvss="9.8") for name, version in
+                     (("build-tool", "1.0.0"), ("runtime-lib", "1.0.0"), ("shared", "2.0.0"))]
+            for p in found:
+                p["package"]["ecosystem"] = "npm"
+            _, findings = run_osv(project, out=osv_output(project, "package-lock.json", found))
+            final, _ = triage.triage(project, findings, [])
+        self.assertEqual([(f["locations"][0]["symbol"], f["severity"]) for f in final],
+                         [("npm:runtime-lib", "critical"), ("npm:shared", "critical"), ("npm:build-tool", "high")])
+        titles = by_name(final)
+        self.assertIn("Development-only, advisory critical", titles["build-tool"]["title"])
+        for name in ("runtime-lib", "shared"):  # shared is also a runtime dependency
+            self.assertNotIn("Development-only", titles[name]["title"])
 
 
 class PipAuditTest(unittest.TestCase):

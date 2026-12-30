@@ -35,6 +35,9 @@ Optional scanners. The audit uses whichever are installed and lists the rest in 
 | CodeQL (optional) | cross-file data flow (injection, path traversal) for JS/TS, Python, Ruby; compiled languages only with `scan.py --codeql-build LANG=CMD` | `gh extension install github/gh-codeql`, or the CodeQL bundle from https://github.com/github/codeql-action/releases |
 | gh | filing GitHub issues | https://cli.github.com, then `gh auth login` |
 
+When a lockfile marks a vulnerable package as development-only (npm, Pipenv, Composer, older Poetry), osv-scanner
+findings say so and rank one level below the advisory's severity, which stays in the title.
+
 ## Run it
 
 Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md.
