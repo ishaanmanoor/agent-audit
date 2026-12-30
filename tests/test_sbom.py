@@ -103,6 +103,11 @@ class SbomTest(unittest.TestCase):
         self.assertIn("php/composer.lock", errors[0])
         self.assertTrue(bom["components"])
 
+    def test_pnpm_json_lockfile_lists_the_project_not_just_pnpm(self):
+        text = ("---\nlockfileVersion: '9.0'\n\npackages:\n\n  '@pnpm/exe@12.0.0':\n    resolution: {integrity: x}\n"
+                '\n---\n{\n\t"packages": {\n\t\t"@a/b@1.2.3": {},\n\t\t"c@2.0.0": {},\n\t},\n}\n')
+        self.assertEqual(sbom._pnpm_lock(text), [("@a/b", "1.2.3", False), ("c", "2.0.0", False)])
+
 
 if __name__ == "__main__":
     unittest.main()

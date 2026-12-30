@@ -1,0 +1,26 @@
+{
+  "fixture": "llm-app",
+  "packs": ["core", "llm-app"],
+  "must_find": [
+    {"id": "model-written-sql", "path": "src/node/reports.js", "lines": [11, 12], "area": ["injection"], "min_severity": "high"},
+    {"id": "model-chosen-redirect", "path": "src/node/navigate.js", "lines": [11, 11], "area": ["injection"], "min_severity": "medium"},
+    {"id": "provider-key-in-widget", "path": "src/web/widget.js", "lines": [3, 3], "area": ["secrets", "config", "data-exposure"], "min_severity": "high"},
+    {"id": "reply-as-html", "path": "src/web/widget.js", "lines": [14, 14], "area": ["injection"], "min_severity": "medium"},
+    {"id": "model-written-shell", "path": "src/python/logs.py", "lines": [13, 14], "area": ["injection"], "min_severity": "high"},
+    {"id": "model-written-expression", "path": "src/python/pricing.py", "lines": [13, 13], "area": ["injection"], "min_severity": "high"},
+    {"id": "order-tool-any-customer", "path": "src/node/tools/orders.js", "lines": [3, 5], "area": ["access-control"], "min_severity": "high", "semgrep": false, "note": "the tool takes the order id from the model and never checks the signed-in customer; open_ticket does", "also": [{"path": "src/node/assistant.js", "lines": [33, 33]}]},
+    {"id": "answers-shared-between-customers", "path": "src/node/account.js", "lines": [18, 23], "area": ["data-exposure", "access-control"], "min_severity": "high", "semgrep": false, "note": "answers built from one customer's invoices are cached by question text alone", "also": [{"path": "src/node/account.js", "lines": [5, 5]}]},
+    {"id": "mail-can-send-orders-out", "path": "src/python/inbox.py", "lines": [27, 38], "area": ["access-control", "data-exposure", "injection"], "min_severity": "high", "semgrep": false, "note": "a stranger's email sits in the system prompt next to open orders, and the model can mail any address", "also": [{"path": "src/python/inbox.py", "lines": [19, 24]}]},
+    {"id": "anonymous-unbounded-chat", "path": "src/node/welcome.js", "lines": [4, 10], "area": ["abuse"], "min_severity": "medium", "semgrep": false, "note": "no sign-in or rate limit, and the caller picks the model and output length", "also": [{"path": "src/node/app.js", "lines": [17, 17]}]}
+  ],
+  "must_not_flag": [
+    {"id": "named-metric-query", "path": "src/node/metrics.js", "lines": [16, 19]},
+    {"id": "fixed-topic-page", "path": "src/node/topics.js", "lines": [13, 15]},
+    {"id": "ticket-tool-own-orders", "path": "src/node/tools/tickets.js", "lines": [3, 8]},
+    {"id": "notes-keyed-by-user", "path": "src/node/plan_notes.js", "lines": [1, 12]},
+    {"id": "own-key-playground", "path": "src/web/playground.js", "lines": [7, 12]},
+    {"id": "line-count-argument", "path": "src/python/logs.py", "lines": [25, 27]},
+    {"id": "clamped-discount", "path": "src/python/pricing.py", "lines": [23, 23]},
+    {"id": "summary-without-tools", "path": "src/python/digest.py", "lines": [4, 11]}
+  ]
+}

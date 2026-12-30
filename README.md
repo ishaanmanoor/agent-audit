@@ -206,7 +206,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [sql-orm](packs/sql-orm/PACK.md) | SQL drivers, ORM packages or migration folders | SQL parameterization, identifier allowlists, tenant scope, mass assignment, PostgreSQL policies and grants, database TLS and roles |
 | [mongodb](packs/mongodb/PACK.md) | MongoDB drivers, Mongoose, pymongo or motor | operator injection, filter validation, ownership, projection, document updates, credentials and TLS |
 | [redis](packs/redis/PACK.md) | Redis clients or redis.conf | cache key isolation, Lua and key operations, cached values, connection security, session expiry |
-| [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config, supply-chain risks in npm and Python manifests |
+| [core](packs/core/PACK.md) | always | secrets, dependencies, injection, authz, sensitive logging, insecure config, supply-chain risks in npm, Python, Rust, Ruby, PHP and Go manifests |
 | [firebase](packs/firebase/PACK.md) | Firebase SDKs, firebase.json or Firebase rules files | Firestore, Realtime Database and Storage rules, server credentials, callable and HTTP function authorization |
 | [node-web](packs/node-web/PACK.md) | Express, Next.js, Fastify, Koa, Hono | route auth, middleware order, server actions, CORS, cookies, headers |
 | [graphql](packs/graphql/PACK.md) | Apollo Server, graphql-yoga, Strawberry, Graphene | schema and resolver authorization, tenant scope, scalar/input handling, query cost, resolver sinks |
@@ -219,6 +219,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [infrastructure](packs/infrastructure/PACK.md) | Dockerfile, Compose, Kubernetes manifests, Terraform `.tf` files | container privileges, host access, public exposure, IAM scope, plaintext secrets, retention |
 | [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners, coding agents on untrusted events |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
+| [llm-app](packs/llm-app/PACK.md) | Anthropic, OpenAI, Google GenAI, LangChain, LlamaIndex, Vercel AI SDK or LiteLLM packages | model output in code, SQL, HTML and redirects, tool permissions, prompt injection impact, shared caches, client-side keys, spend limits |
 
 Add your own by copying [packs/_template](packs/_template). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -230,7 +231,7 @@ AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV wit
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|redis-app|mongodb-app|sql-orm-app|firebase-app|hosted-backends-app|mcp-server-app|github-actions-app|fail-open-app|injection-bait-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|redis-app|mongodb-app|sql-orm-app|firebase-app|hosted-backends-app|mcp-server-app|llm-app|github-actions-app|fail-open-app|injection-bait-app`.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.

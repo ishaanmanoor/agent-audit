@@ -3,6 +3,7 @@
 - `AUDIT.md`: agent playbook, phases 1-6. `grep -n "^#" AUDIT.md`, then read one section.
 - `scripts/recon.py` (1): stack, pack pick, `entry_points`, `entries` (via `lib/coverage.py`). `RUN_STATE` + `fresh_run` = run-state guard (refuses committed `.security-audit/`, archives the previous run).
 - `scripts/scan.py` (2): semgrep, osv, gitleaks, codeql, pack scripts -> `.security-audit/candidates/`; `sbom.cdx.json` via `lib/sbom.py` (lockfile parsers, CycloneDX check).
+- `scripts/lib/manifests.py`: direct dependencies and lockfile staleness for `packs/core/checks/supply_chain.py`.
 - `scripts/triage.py` (5): validate, fingerprint, merge, suppress and scoped `accepted_risks` (drop or `lower_to`), rank -> `findings.json`; `changes` compares with `previous/` (new, persisting, fixed + fix-check verdicts).
 - `scripts/lib/localrules.py`: checks the project's own Semgrep rules for `scan.py` (`local-rules`). `tests/test_local_rules.py`.
 - `scripts/brief.py`: one area's entry points and findings, a line each. Its views live in `lib/digest.py`, which recon and scan also print from. `tests/test_brief.py`.

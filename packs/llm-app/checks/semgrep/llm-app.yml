@@ -1,0 +1,291 @@
+rules:
+  - id: js-model-output-to-code
+    message: >-
+      Model output runs as code or a shell command. Anyone whose text reaches the prompt can choose what runs. Let the model pick from fixed operations, or run it in an isolated sandbox.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-94"]
+      agent_audit: {rule_id: llm-app.output.code, area: injection, severity: high, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: "$C.messages.create({..., model: $M, ...})"
+      - pattern: "$C.messages.parse({..., model: $M, ...})"
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generateContent(...)
+      - pattern: generateText(...)
+      - pattern: generateObject(...)
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: new Function(..., $X)
+              - pattern: vm.runInContext($X, ...)
+              - pattern: vm.runInNewContext($X, ...)
+              - pattern: vm.runInThisContext($X, ...)
+              - pattern: exec($X, ...)
+              - pattern: execSync($X, ...)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec($X, ...)
+              - pattern: $CP.execSync($X, ...)
+          - metavariable-regex: {metavariable: $CP, regex: '^(cp|child_process|childProcess)$'}
+          - focus-metavariable: $X
+
+  - id: js-model-output-to-sql
+    message: >-
+      Model output becomes SQL text. Anyone whose text reaches the prompt can choose the query. Use prepared queries with bound values, or a read-only role limited to the caller's rows.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: llm-app.output.sql, area: injection, severity: high, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: "$C.messages.create({..., model: $M, ...})"
+      - pattern: "$C.messages.parse({..., model: $M, ...})"
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generateContent(...)
+      - pattern: generateText(...)
+      - pattern: generateObject(...)
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($X, ...)
+              - pattern: $DB.raw($X, ...)
+              - pattern: $DB.$queryRawUnsafe($X, ...)
+              - pattern: $DB.$executeRawUnsafe($X, ...)
+          - focus-metavariable: $X
+
+  - id: js-model-output-to-html
+    message: >-
+      Model output is written as HTML. Text that reaches the prompt can put script in the page. Write it as text, or sanitize it after any Markdown conversion.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-79"]
+      agent_audit: {rule_id: llm-app.output.html, area: injection, severity: medium, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: "$C.messages.create({..., model: $M, ...})"
+      - pattern: "$C.messages.parse({..., model: $M, ...})"
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generateContent(...)
+      - pattern: generateText(...)
+      - pattern: generateObject(...)
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: sanitizeHtml(...)
+    pattern-sinks:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+      - pattern: $EL.insertAdjacentHTML($POS, $X)
+      - pattern: document.write($X)
+      - pattern: "{__html: $X}"
+
+  - id: js-model-output-to-redirect
+    message: >-
+      Model output chooses where the browser is sent. Map it to a fixed list of pages.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-601"]
+      agent_audit: {rule_id: llm-app.output.url, area: injection, severity: medium, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: "$C.messages.create({..., model: $M, ...})"
+      - pattern: "$C.messages.parse({..., model: $M, ...})"
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generateContent(...)
+      - pattern: generateText(...)
+      - pattern: generateObject(...)
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($X)
+              - pattern: $RES.redirect($STATUS, $X)
+          - focus-metavariable: $X
+
+  - id: python-model-output-to-code
+    message: >-
+      Model output runs as code or a shell command. Anyone whose text reaches the prompt can choose what runs. Let the model pick from fixed operations, or run it in an isolated sandbox.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-94"]
+      agent_audit: {rule_id: llm-app.output.code, area: injection, severity: high, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: $C.messages.create(..., model=$M, ...)
+      - pattern: $C.messages.parse(..., model=$M, ...)
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: litellm.acompletion(...)
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: bool(...)
+      - pattern: shlex.quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X, ...)
+              - pattern: exec($X, ...)
+              - pattern: os.system($X)
+              - pattern: os.popen($X, ...)
+              - pattern: subprocess.$FN($X, ..., shell=True, ...)
+          - focus-metavariable: $X
+
+  - id: python-model-output-to-sql
+    message: >-
+      Model output becomes SQL text. Anyone whose text reaches the prompt can choose the query. Use prepared queries with bound values, or a read-only role limited to the caller's rows.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: llm-app.output.sql, area: injection, severity: high, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: $C.messages.create(..., model=$M, ...)
+      - pattern: $C.messages.parse(..., model=$M, ...)
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: litellm.acompletion(...)
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: bool(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($X, ...)
+              - pattern: $DB.executescript($X)
+              - pattern: $DB.raw($X, ...)
+          - focus-metavariable: $X
+
+  - id: python-model-output-to-html
+    message: >-
+      Model output is written as HTML. Text that reaches the prompt can put script in the page. Write it as text, or sanitize it after any Markdown conversion.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-79"]
+      agent_audit: {rule_id: llm-app.output.html, area: injection, severity: medium, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: $C.messages.create(..., model=$M, ...)
+      - pattern: $C.messages.parse(..., model=$M, ...)
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: litellm.acompletion(...)
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: bool(...)
+      - pattern: bleach.clean(...)
+      - pattern: nh3.clean(...)
+      - pattern: escape(...)
+    pattern-sinks:
+      - pattern: mark_safe(...)
+      - pattern: Markup(...)
+      - pattern: render_template_string(...)
+
+  - id: python-model-output-to-redirect
+    message: >-
+      Model output chooses where the browser is sent. Map it to a fixed list of pages.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-601"]
+      agent_audit: {rule_id: llm-app.output.url, area: injection, severity: medium, confidence: likely, pack: llm-app}
+    options:
+      taint_assume_safe_indexes: true  # output used as a key into a fixed map only picks an entry
+    mode: taint
+    pattern-sources:
+      - pattern: $C.messages.create(..., model=$M, ...)
+      - pattern: $C.messages.parse(..., model=$M, ...)
+      - pattern: $C.chat.completions.create(...)
+      - pattern: $C.chat.completions.parse(...)
+      - pattern: $C.responses.create(...)
+      - pattern: $C.responses.parse(...)
+      - pattern: $C.models.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: litellm.acompletion(...)
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: bool(...)
+    pattern-sinks:
+      - pattern: redirect(...)
+      - pattern: HttpResponseRedirect(...)
+      - pattern: RedirectResponse(...)
+
+  - id: provider-key-in-browser
+    message: >-
+      A model provider key from the build environment is used in browser code, so every visitor can
+      read it and spend on it. Call the provider from the server.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-522"]
+      agent_audit: {rule_id: llm-app.keys.client, area: secrets, severity: high, confidence: likely, pack: llm-app}
+    patterns:
+      - pattern-either:
+          - pattern: "new $C({..., apiKey: process.env.$KEY, ..., dangerouslyAllowBrowser: true, ...})"
+          - pattern: "new $C({..., apiKey: import.meta.env.$KEY, ..., dangerouslyAllowBrowser: true, ...})"
+          - pattern: "new $C({..., apiKey: '...', ..., dangerouslyAllowBrowser: true, ...})"
+      - metavariable-regex: {metavariable: $C, regex: '^(OpenAI|AzureOpenAI|Anthropic|Groq)$'}

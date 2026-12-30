@@ -17,12 +17,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from lib.common import configure_stdout, iter_files, load_config, read_text, write_json  # noqa: E402
 from lib.findings import redact  # noqa: E402
+from lib import manifests, sbom  # noqa: E402
+from lib.manifests import SECTIONS, load_json  # noqa: E402
 
 LIMIT = 20_000_000  # lockfiles are often far above the usual source-file limit
 NPM_LOCKS = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")
 PY_LOCKS = {"Pipfile": ("Pipfile.lock",), "pyproject.toml": ("poetry.lock", "uv.lock", "pdm.lock", "pylock.toml")}
 PUBLIC_REGISTRIES = ("registry.npmjs.org", "registry.yarnpkg.com")
-SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
+REPO_HOSTS = ("codeload.github.com", "github.com", "gitlab.com", "bitbucket.org")  # not registries
+REGISTRY_FILES = (".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml", "pnpm-workspace.yaml")
+COMMIT = r"[0-9a-f]{40}"
 
 # Deliberately short: the names attackers imitate most. A name on either list is never reported.
 POPULAR = {
@@ -106,22 +110,60 @@ def find_up(project, folder, names):
         folder = os.path.dirname(folder)
 
 
-def load_json(text):
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
+def registry_config(project, folder):
+    """Text of the nearest file of each kind that can pin a registry."""
+    paths = [find_up(project, folder, (name,)) for name in REGISTRY_FILES]
+    return "\n".join(read_text(os.path.join(project, p)) for p in paths if p)
+
+
+def pins_default(config):
+    return re.search(r"^(\s*registry\s*=|\s*registry\s+[\"']|npmRegistryServer:)", config, re.M)
+
+
+def pins_scope(config, scope):
+    """"@acme:registry=" in .npmrc or .yarnrc, or an "acme" entry in the other files' scope tables."""
+    return scope + ":registry" in config or re.search(
+        r"^\s*[\"']?@?%s[\"']?\s*[:=]" % re.escape(scope.lstrip("@")), config, re.M)
+
+
+def no_lockfile(path, text, needle, fix="Commit the lockfile."):
+    return finding("lockfile", "low", "likely", path, text, needle, "lockfile", "No lockfile for %s" % path,
+                   "Installs resolve versions afresh, so a newly published malicious release is picked up "
+                   "without any change to the repo.", fix)
+
+
+def stale_lockfile(path, text, needle, lock, names):
+    return finding("lockfile", "medium", "likely", path, text, needle, "lockfile",
+                   "Lockfile is out of date with %s" % path,
+                   "%s differs from %s for: %s. Installs that don't enforce the lockfile resolve these afresh."
+                   % (lock, path, ", ".join(names[:8])),
+                   "Run the package manager to update the lockfile and commit it.")
+
+
+def lookalike_name(path, text, needle, name, known):
+    return finding("lookalike-name", "medium", "suspected", path, text, needle, name,
+                   "Dependency %s is one edit from the popular package %s" % (name, known),
+                   "Needs review: typosquatted packages copy a popular name. Check that %s is the "
+                   "package you meant and not %s." % (name, known),
+                   "Check the publisher and repository; replace it if it was a typo.")
+
+
+def unpinned_source(path, text, needle, name):
+    return finding("unpinned-source", "medium", "likely", path, text, needle, name,
+                   "Dependency %s is fetched from a repository or URL" % name,
+                   "%s comes from a git or URL reference that can change under the same name, outside "
+                   "the registry and its advisories." % name,
+                   "Use a registry release, or pin the reference to a full commit SHA.")
 
 
 def remote_source(spec):
     """True when a package.json version is a git, tarball or shorthand repo reference not pinned by commit."""
-    if not re.match(r"(git[+:]|git@|https?:|github:|gitlab:|bitbucket:|[\w.-]+/[\w.-]+(#|$))", spec):
+    if not re.match(r"(git[+:]|git@|https?:|github:|gitlab:|bitbucket:|(?!\.)[\w.-]+/[\w.-]+(#|$))", spec):
         return False
     return not re.search(r"#[0-9a-f]{40}$", spec)
 
 
-def check_npm(project, path, text):
+def check_npm(project, path, text, local):
     data = load_json(text)
     deps = {}
     for section in SECTIONS:
@@ -131,26 +173,17 @@ def check_npm(project, path, text):
         return []
     out = []
     folder = os.path.dirname(path)
-    npmrc_path = find_up(project, folder, (".npmrc",))
-    npmrc = read_text(os.path.join(project, npmrc_path)) if npmrc_path else ""
+    config = registry_config(project, folder)
     for name, spec in deps.items():
         needle = '"%s"' % name
         if remote_source(spec):
-            out.append(finding("unpinned-source", "medium", "likely", path, text, needle, name,
-                               "Dependency %s is fetched from a repository or URL" % name,
-                               "%s comes from a git or URL reference that can change under the same name, outside "
-                               "the registry and its advisories." % name,
-                               "Use a registry release, or pin the reference to a full commit SHA."))
+            out.append(unpinned_source(path, text, needle, name))
         known = lookalike("npm", name)
         if known and not spec.startswith(("file:", "link:", "workspace:", "npm:")):
-            out.append(finding("lookalike-name", "medium", "suspected", path, text, needle, name,
-                               "Dependency %s is one edit from the popular package %s" % (name, known),
-                               "Needs review: typosquatted packages copy a popular name. Check that %s is the "
-                               "package you meant and not %s." % (name, known),
-                               "Check the publisher and repository; replace it if it was a typo."))
+            out.append(lookalike_name(path, text, needle, name, known))
         internal = re.search(r"(^|[-_./])(internal|private|corp|intranet)([-_./]|$)", name)
         scope = name.split("/")[0] if name.startswith("@") else None
-        pinned = ("%s:registry" % scope) in npmrc if scope else re.search(r"^\s*registry\s*=", npmrc, re.M)
+        pinned = pins_scope(config, scope) if scope else pins_default(config)
         if internal and not pinned and not spec.startswith(("file:", "link:", "workspace:")):
             out.append(finding("confusion", "medium", "suspected", path, text, needle, name,
                                "Internal-looking package %s has no pinned registry" % name,
@@ -160,34 +193,19 @@ def check_npm(project, path, text):
 
     lock = find_up(project, folder, NPM_LOCKS)
     if not lock:
-        out.append(finding("lockfile", "low", "likely", path, text, '"dependencies"' if "dependencies" in data
-                           else '"devDependencies"', "lockfile", "No lockfile for %s" % path,
-                           "Installs resolve versions afresh, so a newly published malicious release is picked up "
-                           "without any change to the repo.", "Commit a lockfile and install with npm ci or the "
-                           "equivalent."))
+        out.append(no_lockfile(path, text, '"dependencies"' if "dependencies" in data else '"devDependencies"',
+                               "Commit a lockfile and install with npm ci or the equivalent."))
         return out
-    if os.path.basename(lock) not in ("package-lock.json", "npm-shrinkwrap.json"):
-        return out
-    lock_text = read_text(os.path.join(project, lock), LIMIT)
-    packages = load_json(lock_text).get("packages")
-    if not isinstance(packages, dict):
-        return out
-    here = os.path.relpath(folder or ".", os.path.dirname(lock) or ".").replace("\\", "/")
-    entry = packages.get("" if here == "." else here)
-    if isinstance(entry, dict):
-        locked = {}
-        for section in SECTIONS:
-            locked.update(entry[section] if isinstance(entry.get(section), dict) else {})
-        stale = sorted(n for n, spec in deps.items() if locked.get(n) != spec)
-        if stale:
-            out.append(finding("lockfile", "medium", "likely", path, text, '"%s"' % stale[0], "lockfile",
-                               "Lockfile is out of date with %s" % path,
-                               "%s differs from %s for: %s. Installs that don't enforce the lockfile resolve "
-                               "these afresh." % (lock, path, ", ".join(stale[:8])),
-                               "Run the package manager to update the lockfile and commit it."))
+    parent = os.path.dirname(lock)
+    facts = manifests.js_lock(os.path.basename(lock), read_text(os.path.join(project, lock), LIMIT))
+    here = os.path.relpath(folder or ".", parent or ".").replace("\\", "/")
+    here = "" if here == "." else here
+    root = load_json(read_text(os.path.join(project, parent, "package.json"), LIMIT)) if here else data
+    stale = manifests.js_stale(facts, deps, here, root, local)
+    if stale:
+        out.append(stale_lockfile(path, text, '"%s"' % stale[0], lock, stale))
     for name, spec in deps.items():
-        meta = packages.get("node_modules/" + name)
-        if isinstance(meta, dict) and meta.get("hasInstallScript") and not re.fullmatch(r"=?v?\d+\.\d+\.\d+[\w.+-]*", spec):
+        if name in facts.builds and not re.fullmatch(r"=?v?\d+\.\d+\.\d+[\w.+-]*", spec):
             out.append(finding("install-script", "low", "likely", path, text, '"%s"' % name, name,
                                "Unpinned dependency %s runs an install script" % name,
                                "%s runs code at install time and its range %s accepts new releases." % (name, spec),
@@ -196,34 +214,34 @@ def check_npm(project, path, text):
 
 
 def check_npm_registries(project, path, text):
-    """Packages a lockfile resolves from a private registry that .npmrc doesn't pin their scope to."""
-    packages = load_json(text).get("packages")
-    npmrc_path = find_up(project, os.path.dirname(path), (".npmrc",))
-    npmrc = read_text(os.path.join(project, npmrc_path)) if npmrc_path else ""
-    if not isinstance(packages, dict) or re.search(r"^\s*registry\s*=", npmrc, re.M):
+    """Packages a lockfile resolves from a private registry that the project's settings don't pin."""
+    config = registry_config(project, os.path.dirname(path))
+    if pins_default(config):
         return []
     out, seen = [], set()
-    for key, meta in packages.items():
-        url = meta.get("resolved") if isinstance(meta, dict) else None
-        m = re.match(r"https?://(?:[^/@]*@)?([^/:]+)", url if isinstance(url, str) else "")
-        if not m or m.group(1) in PUBLIC_REGISTRIES or "node_modules/" not in key or url.startswith("git"):
+    for needle, name, url in manifests.js_lock(os.path.basename(path), text).resolved:
+        m = re.match(r"https?://(?:[^/@]*@)?([^/:]+)", url)
+        if not m or m.group(1) in PUBLIC_REGISTRIES + REPO_HOSTS:
             continue
-        name = key.rsplit("node_modules/", 1)[1]
         owner = name.split("/")[0] if name.startswith("@") else name
-        if owner in seen or (name.startswith("@") and owner + ":registry" in npmrc):
+        if owner in seen or (name.startswith("@") and pins_scope(config, owner)):
             continue
         seen.add(owner)
-        out.append(finding("confusion", "medium", "suspected", path, text, '"%s"' % key, owner,
-                           "%s comes from a private registry that .npmrc doesn't pin" % owner,
+        out.append(finding("confusion", "medium", "suspected", path, text, needle, owner,
+                           "%s comes from a private registry the project doesn't pin" % owner,
                            "Needs review: the lockfile takes %s from %s, but a fresh install without that "
                            "setting would look it up on the public registry." % (name, m.group(1)),
-                           "Set the registry for this scope in the project's .npmrc."))
+                           "Set the registry for this scope in the project's .npmrc or equivalent."))
     return out[:10]
 
 
 def check_python(path, text):
     out = []
     name_of_file = os.path.basename(path)
+    for name, _, raw in manifests.python_direct(text) if name_of_file in PY_LOCKS else ():
+        known = lookalike("pypi", name)
+        if known:
+            out.append(lookalike_name(path, text, raw, name, known))
     for raw in text.splitlines():
         line = raw.split(" #")[0].strip()
         if not line or line.startswith("#"):
@@ -248,34 +266,134 @@ def check_python(path, text):
         m = re.match(r"([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(\[[^\]]*\])?\s*([<>=~!;@]|$)", line)
         known = m and lookalike("pypi", m.group(1))
         if known:
-            out.append(finding("lookalike-name", "medium", "suspected", path, text, raw, m.group(1),
-                               "Dependency %s is one edit from the popular package %s" % (m.group(1), known),
-                               "Needs review: typosquatted packages copy a popular name. Check that %s is the "
-                               "package you meant and not %s." % (m.group(1), known),
-                               "Check the publisher and repository; replace it if it was a typo."))
+            out.append(lookalike_name(path, text, raw, m.group(1), known))
     return out
+
+
+def check_python_lock(project, path, text):
+    name, folder = os.path.basename(path), os.path.dirname(path)
+    lock = find_up(project, folder, PY_LOCKS[name])
+    if not lock:
+        poetry = name == "pyproject.toml" and "[tool.poetry" in text
+        return [no_lockfile(path, text, "dependencies" if poetry else "[packages]")] if poetry or name == "Pipfile" else []
+    parse = sbom.LOCKFILES.get(os.path.basename(lock), (None, None))[1]
+    if not parse:  # pdm.lock and pylock.toml may leave optional groups out
+        return []
+    def norm(n):
+        return re.sub(r"[-_.]+", "-", n).lower()
+    locked, lock_text = {}, read_text(os.path.join(project, lock), LIMIT)
+    try:
+        for pkg, version, _ in parse(lock_text):
+            locked.setdefault(norm(pkg), set()).add(version)
+    except (ValueError, TypeError, AttributeError):
+        return []
+    own = manifests.toml_name(text, "project") or manifests.toml_name(text, "tool.poetry")
+    own = norm(own) if own else None
+    parent = os.path.dirname(lock)
+    if not locked:
+        return []
+    if parent != folder:  # a parent's lockfile covers only the uv workspace members it lists by folder
+        member = os.path.relpath(folder, parent or ".").replace("\\", "/")
+        if not re.search(r'^source = \{ (editable|virtual|directory) = "%s" \}' % re.escape(member), lock_text, re.M):
+            return []
+    stale = []
+    for pkg, spec, raw in manifests.python_direct(text):
+        exact = re.fullmatch(r"==\s*(\d+\.\d+\.\d+)", spec)
+        if norm(pkg) == own or re.search(r"\b(git|path|file|url)\s*=|@", spec):
+            continue
+        if norm(pkg) not in locked or (exact and exact.group(1) not in locked[norm(pkg)]):
+            stale.append((pkg, raw))
+    return [stale_lockfile(path, text, stale[0][1], lock, [pkg for pkg, _ in stale])] if stale else []
+
+
+def check_cargo(project, path, text):
+    folder, deps = os.path.dirname(path), manifests.cargo_direct(text)
+    out = [unpinned_source(path, text, raw, name or raw.split("=")[0].strip()) for name, spec, raw in deps
+           if re.search(r"\bgit\s*=", spec) and not re.search(r'\brev\s*=\s*"%s"' % COMMIT, spec)]
+    lock = find_up(project, folder, ("Cargo.lock",))
+    if not lock:
+        binary = "[[bin]]" in text or os.path.isfile(os.path.join(project, folder, "src", "main.rs"))
+        return out + ([no_lockfile(path, text, "dependencies]")] if deps and binary else [])
+    locked = {n for n, _, _ in sbom.LOCKFILES["Cargo.lock"][1](read_text(os.path.join(project, lock), LIMIT))}
+    stale = [(name, raw) for name, _, raw in deps if name and name not in locked]
+    if stale and manifests.toml_name(text, "package") in locked:
+        out.append(stale_lockfile(path, text, stale[0][1], lock, [n for n, _ in stale]))
+    return out
+
+
+def check_gemfile(project, path, text):
+    folder, deps = os.path.dirname(path), manifests.gemfile_direct(text)
+    out = [unpinned_source(path, text, raw, name) for name, spec, raw in deps
+           if re.search(r"\b(git|github|gist|bitbucket|gitlab)(:|\s*=>)", spec)
+           and not re.search(r"\bref(:|\s*=>)\s*[\"']%s" % COMMIT, spec)]
+    lock = (folder + "/" if folder else "") + "Gemfile.lock"
+    full = os.path.join(project, lock)
+    if not os.path.isfile(full) or os.path.islink(full):
+        gem = any(f.endswith(".gemspec") for f in os.listdir(os.path.join(project, folder)))
+        return out + ([no_lockfile(path, text, deps[0][2])] if deps and not gem else [])
+    locked = manifests.gemfile_locked(read_text(full, LIMIT))
+    conditional = re.search(r"^\s*(if|unless|case)\b|^\s*gem\b.*\s(if|unless)\s", text, re.M)
+    stale = [(name, raw) for name, _, raw in deps if name not in locked]
+    if locked and stale and not conditional:  # Ruby decides at install time which branch applies
+        out.append(stale_lockfile(path, text, stale[0][1], lock, [n for n, _ in stale]))
+    return out
+
+
+def check_composer(project, path, text):
+    folder, data = os.path.dirname(path), load_json(text)
+    deps = manifests.composer_direct(data)
+    out = [unpinned_source(path, text, '"%s"' % name, name) for name, spec in deps.items()
+           if name != "roave/security-advisories" and spec.startswith("dev-")  # published as a branch only
+           and not re.search(r"#%s$" % COMMIT, spec)]
+    lock = (folder + "/" if folder else "") + "composer.lock"
+    full = os.path.join(project, lock)
+    if not os.path.isfile(full) or os.path.islink(full):
+        return out + ([no_lockfile(path, text, '"require')] if deps and data.get("type") == "project" else [])
+    locked = manifests.composer_locked(read_text(full, LIMIT))
+    stale = [n for n in deps if n.lower() not in locked]
+    if locked and stale:
+        out.append(stale_lockfile(path, text, '"%s"' % stale[0], lock, stale))
+    return out
+
+
+def check_go(project, path, text):
+    folder, deps = os.path.dirname(path), manifests.go_direct(text)
+    if not deps or find_up(project, folder, ("go.work",)):  # a workspace keeps sums in go.work.sum too
+        return []
+    lock = (folder + "/" if folder else "") + "go.sum"
+    full = os.path.join(project, lock)
+    if not os.path.isfile(full) or os.path.islink(full):
+        return [no_lockfile(path, text, deps[0][2], "Run go mod tidy and commit go.sum.")]
+    sums = {tuple(line.split()[:2]) for line in read_text(full, LIMIT).splitlines()}
+    stale = [(mod, raw) for mod, ver, raw in deps if not {(mod, ver), (mod, ver + "/go.mod")} & sums]
+    return [stale_lockfile(path, text, stale[0][1], lock, [m for m, _ in stale])] if stale else []
+
+
+OTHER_MANIFESTS = {"Cargo.toml": check_cargo, "Gemfile": check_gemfile, "composer.json": check_composer,
+                   "go.mod": check_go}
 
 
 def audit(project, excludes=None):
     findings, locks = [], set()
+    local = {load_json(read_text(apath, LIMIT)).get("name") for path, apath in iter_files(project, excludes, max_bytes=LIMIT)
+             if os.path.basename(path) == "package.json"}
+    local = {n for n in local if isinstance(n, str)}
     for path, apath in iter_files(project, excludes, max_bytes=LIMIT):
         name = os.path.basename(path)
         if name == "package.json":
-            findings += check_npm(project, path, read_text(apath, LIMIT))
+            findings += check_npm(project, path, read_text(apath, LIMIT), local)
             # iter_files leaves lockfiles out, so reach them from their manifest
-            lock = find_up(project, os.path.dirname(path), ("package-lock.json", "npm-shrinkwrap.json"))
+            lock = find_up(project, os.path.dirname(path), NPM_LOCKS)
             if lock and lock not in locks:
                 locks.add(lock)
                 findings += check_npm_registries(project, lock, read_text(os.path.join(project, lock), LIMIT))
         elif re.fullmatch(r"requirements.*\.txt", name) or name in ("pyproject.toml", "Pipfile", "pip.conf"):
             text = read_text(apath, LIMIT)
             findings += check_python(path, text)
-            poetry = name == "pyproject.toml" and "[tool.poetry" in text
-            if (name == "Pipfile" or poetry) and not find_up(project, os.path.dirname(path), PY_LOCKS[name]):
-                findings.append(finding("lockfile", "low", "likely", path, text, "dependencies" if poetry
-                                        else "[packages]", "lockfile", "No lockfile for %s" % path,
-                                        "Installs resolve versions afresh, so a newly published malicious release "
-                                        "is picked up without any change to the repo.", "Commit the lockfile."))
+            if name in PY_LOCKS:
+                findings += check_python_lock(project, path, text)
+        elif name in OTHER_MANIFESTS:
+            findings += OTHER_MANIFESTS[name](project, path, read_text(apath, LIMIT))
     return findings
 
 

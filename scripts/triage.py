@@ -8,6 +8,7 @@ optional .security-audit/verdicts.json (agent review of earlier triage output:
 "confidence": "...", "reason": "..."}], plus fixed|partially-fixed|moved for findings of the
 previous run that are gone). Writes .security-audit/findings.json, with a `changes` block
 comparing it to .security-audit/previous/findings.json when a previous run is archived.
+A verdict that names no finding is reported on stderr; --strict exits 1 for those and for invalid candidates.
 Config `suppress` entries (fingerprint, reason, optional owner and expires: YYYY-MM-DD) move
 matching findings to an accepted-risks list until they expire. Config `accepted_risks` entries
 (rule_id and/or path glob, reason, optional owner, expires and lower_to) do the same for a whole
@@ -81,6 +82,8 @@ def near(a, b):
         return False
     (sa, ea), (sb, eb) = _lines(a), _lines(b)
     same_tool = a.get("tool") == b.get("tool") and a.get("source") == b.get("source")
+    if same_tool and a.get("tool") == "gitleaks" and la.get("symbol") != lb.get("symbol"):
+        return False  # different secrets: a rotated key sat on the same line in another commit
     if same_tool and a["source"] == "scanner" and sa is not None and sb is not None:
         # one scanner, overlapping rules on the same lines; registry areas are unreliable
         return sa <= eb and sb <= ea
@@ -354,6 +357,33 @@ def compare(previous, final, seen, verdicts):
             "fixed": fixed}
 
 
+def known_fingerprints(doc):
+    """Every fingerprint a findings.json has seen, including ones since merged, dropped or gone."""
+    if not isinstance(doc, dict):
+        return set()
+    known = {fp for fp in doc.get("fingerprints") or [] if isinstance(fp, str)}
+    for key in ("findings", "accepted", "dropped"):
+        known |= {f.get("fingerprint") for f in doc.get(key) or [] if isinstance(f, dict)}
+    return known - {None}
+
+
+def verdict_problems(verdicts, known):
+    """[(index, problem)] for verdicts that cannot apply because they name nothing in this or the previous run."""
+    if not isinstance(verdicts, list):
+        return [("-", "verdicts.json must be a list")]
+    problems = []
+    for i, v in enumerate(verdicts):
+        if not isinstance(v, dict):
+            problems.append((i, "not an object"))
+            continue
+        for key in ("fingerprint", "of") if v.get("verdict") == "duplicate" else ("fingerprint",):
+            if not v.get(key):
+                problems.append((i, "no `%s`" % key))
+            elif str(v[key]) not in known:
+                problems.append((i, "`%s` %s matches no finding" % (key, untrusted(v[key]))))
+    return problems
+
+
 def _drop(f, reason):
     loc = f["locations"][0]
     return {"fingerprint": f["fingerprint"], "rule_id": f["rule_id"], "title": f["title"],
@@ -371,7 +401,7 @@ def main():
     configure_stdout()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("project", nargs="?", default=".")
-    ap.add_argument("--strict", action="store_true", help="exit 1 if any candidate is invalid")
+    ap.add_argument("--strict", action="store_true", help="exit 1 if a candidate is invalid or a verdict names no finding")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     od = out_dir(project)
@@ -412,6 +442,10 @@ def main():
     changes = compare(previous, final, {f["fingerprint"] for f in candidates}, verdicts)
     if changes is not None:
         out["changes"] = changes
+    # same run, earlier triage: a verdict on a candidate that has since gone is old, not a typo
+    seen = {f["fingerprint"] for f in candidates} | known_fingerprints(read_json(os.path.join(od, "findings.json"), None))
+    out["fingerprints"] = sorted(seen)
+    unmatched = verdict_problems(verdicts, seen | known_fingerprints(read_json(os.path.join(od, "previous", "findings.json"), None)))
     write_json(os.path.join(od, "findings.json"), out)
 
     print("%d findings (%d accepted risks, %d dropped, %d invalid candidates)" % (
@@ -436,10 +470,14 @@ def main():
         if f["severity"] in SEVERITIES[:2] and not f.get("independently_verified"):
             print("VERIFY: %s %s %s is %s and has no independent check" % (f["id"], f["fingerprint"],
                                                                         untrusted(f["title"], 60), f["severity"]))
+    for idx, problem in unmatched:
+        eprint("VERDICT IGNORED verdicts.json[%s]: %s" % (idx, problem))
     if invalid:
         print("Fix the INVALID candidates listed on stderr and re-run triage.")
-        if args.strict:
-            sys.exit(1)
+    if unmatched:
+        print("%d verdict problems, listed on stderr. Correct the fingerprints and re-run triage." % len(unmatched))
+    if args.strict and (invalid or unmatched):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

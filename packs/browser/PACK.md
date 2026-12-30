@@ -4,6 +4,7 @@ description: Browser-side code (React, Vue, Svelte, Angular, plain DOM) - DOM XS
 detect:
   dependencies: [react, react-dom, vue, svelte, "@angular/core", preact, solid-js, lit, jquery, alpinejs, vite, next, nuxt, "@sveltejs/kit", astro]
   files: [index.html]
+  pages: true
 ---
 
 # Browser pack
