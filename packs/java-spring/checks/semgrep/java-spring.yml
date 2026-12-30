@@ -1,0 +1,159 @@
+rules:
+  - id: java-spring-permit-all
+    message: An admin, internal or management path is open to everyone.
+    languages: [java]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-862"]
+      agent_audit: {rule_id: java-spring.authz.permit-all, area: access-control, severity: high, confidence: likely, pack: java-spring}
+    patterns:
+      - pattern-either:
+          - pattern: $R.requestMatchers(..., $PATH, ...).permitAll()
+          - pattern: $R.antMatchers(..., $PATH, ...).permitAll()
+          - pattern: $R.mvcMatchers(..., $PATH, ...).permitAll()
+          - pattern: $WEB.ignoring().requestMatchers(..., $PATH, ...)
+          - pattern: $WEB.ignoring().antMatchers(..., $PATH, ...)
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: (?i)^"(?:/[\w-]+)*/(?:admin|internal|management|actuator(?!/(?:health|info)\b))\b
+      - focus-metavariable: $PATH
+
+  - id: java-spring-csrf-disabled
+    message: CSRF protection is off in a chain that is not stateless. Check whether a cookie or HTTP Basic signs users in.
+    languages: [java]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-352"]
+      agent_audit: {rule_id: java-spring.csrf.disabled, area: access-control, severity: medium, confidence: suspected, pack: java-spring}
+    patterns:
+      - pattern-either:
+          - pattern: $HTTP.csrf($C -> $C.disable())
+          - pattern: $HTTP.csrf(AbstractHttpConfigurer::disable)
+          - pattern: $HTTP.csrf(CsrfConfigurer::disable)
+          - pattern: $HTTP.csrf().disable()
+      - pattern-not-inside: |
+          $T $M(...) throws $E { ... <... SessionCreationPolicy.STATELESS ...>; ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... <... SessionCreationPolicy.STATELESS ...>; ... }
+
+  - id: java-spring-sql-string-build
+    message: Query text is built from a method parameter. Bind values and allowlist identifiers.
+    languages: [java]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: java-spring.sql.string-build, area: injection, severity: high, confidence: likely, pack: java-spring}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              $T $M(..., String $IN, ...) { ... }
+          - focus-metavariable: $IN
+      - patterns:
+          - pattern-inside: |
+              $T $M(..., String $IN, ...) throws $E { ... }
+          - focus-metavariable: $IN
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - pattern: $ENUM.valueOf(...)
+      # a lookup in a constant table gives one of the table's own values
+      - patterns:
+          - pattern-either:
+              - pattern: $TABLE.get(...)
+              - pattern: $TABLE.getOrDefault($KEY, "...")
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^[A-Z][A-Z0-9_]*$
+    pattern-propagators:
+      - pattern: $BUILDER.append($PART)
+        from: $PART
+        to: $BUILDER
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EM.createQuery($SQL, ...)
+              - pattern: $EM.createNativeQuery($SQL, ...)
+              - pattern: "(JdbcTemplate $JDBC).$RUN($SQL, ...)"
+              - pattern: "(NamedParameterJdbcTemplate $JDBC).$RUN($SQL, ...)"
+              - pattern: "(Statement $ST).$RUN($SQL, ...)"
+              - pattern: $CONN.prepareStatement($SQL, ...)
+          - focus-metavariable: $SQL
+
+  - id: java-spring-default-typing
+    message: Jackson lets the JSON choose which class to create. Limit the allowed types or use named subtypes.
+    languages: [java]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-502"]
+      agent_audit: {rule_id: java-spring.json.default-typing, area: injection, severity: high, confidence: likely, pack: java-spring}
+    pattern-either:
+      - pattern: $MAPPER.enableDefaultTyping(...)
+      - pattern: $MAPPER.activateDefaultTyping(LaissezFaireSubTypeValidator.instance, ...)
+      - pattern: $MAPPER.activateDefaultTyping(new LaissezFaireSubTypeValidator(...), ...)
+
+  - id: java-spring-xml-external-entities
+    message: An XML parser is created without turning DTDs or external access off.
+    languages: [java]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-611"]
+      agent_audit: {rule_id: java-spring.xml.external-entities, area: injection, severity: high, confidence: likely, pack: java-spring}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: DocumentBuilderFactory.newInstance().newDocumentBuilder()
+              - pattern: SAXParserFactory.newInstance().newSAXParser()
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $F = DocumentBuilderFactory.newInstance();
+                  ...
+              - pattern-inside: |
+                  $F = SAXParserFactory.newInstance();
+                  ...
+          - pattern-either:
+              - pattern: $F.newDocumentBuilder()
+              - pattern: $F.newSAXParser()
+          - pattern-not-inside: |
+              $F.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+              ...
+          - pattern-not-inside: |
+              $F.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+              ...
+      - patterns:
+          - pattern-inside: |
+              $F = XMLInputFactory.$NEW();
+              ...
+          - pattern-either:
+              - pattern: $F.createXMLStreamReader(...)
+              - pattern: $F.createXMLEventReader(...)
+          - pattern-not-inside: |
+              $F.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+              ...
+          - pattern-not-inside: |
+              $F.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
+              ...
+          - pattern-not-inside: |
+              $F.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+              ...
+
+  - id: java-spring-actuator-exposed
+    message: Actuator endpoints that show or change internals are exposed over HTTP. Check which role the path needs.
+    languages: [regex]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-497"]
+      agent_audit: {rule_id: java-spring.actuator.exposed, area: config, severity: high, confidence: suspected, pack: java-spring}
+    paths:
+      include:
+        - "application*.properties"
+        - "application*.yml"
+        - "application*.yaml"
+    pattern-either:
+      - pattern-regex: (?m)^[ \t]*management\.endpoints\.web\.exposure\.include[ \t]*[=:][^#\n]*?(?:\*|\b(?:heapdump|env|configprops|loggers|threaddump|httpexchanges|shutdown)\b)
+      - pattern-regex: (?m)^[ \t]+exposure:[ \t]*\r?\n[ \t]+include:[^#\n]*?(?:\*|\b(?:heapdump|env|configprops|loggers|threaddump|httpexchanges|shutdown)\b)
