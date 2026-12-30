@@ -1,0 +1,5 @@
+# Who GitHub asks to review a pull request, by path. The last matching line wins.
+*           @ishaanmanoor
+
+# Workflows and rulesets decide what CI may do, so changes here always go past the owner
+/.github/   @ishaanmanoor

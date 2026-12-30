@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem in agent-audit
+    url: https://github.com/ishaanmanoor/agent-audit/security/advisories/new
+    about: Report it privately instead of opening an issue.

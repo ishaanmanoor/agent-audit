@@ -1,0 +1,38 @@
+name: Bug report
+description: Something is wrong or broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. A way to get past the toolkit's own safeguards is a [private report](https://github.com/ishaanmanoor/agent-audit/security/advisories/new), not an issue. Never paste a real secret or a private project's findings.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command or agent
+      placeholder: python scripts/scan.py, or /audit in Claude Code
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS and Python version
+      placeholder: Windows 11, Python 3.13
+    validations:
+      required: true

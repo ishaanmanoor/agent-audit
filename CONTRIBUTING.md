@@ -65,3 +65,36 @@ points at AUDIT.md.
 ## Commits
 
 One-line imperative messages, small logical commits.
+
+## Branches and pull requests
+
+1. Pick an open issue and comment on it, so two people don't do the same work. For something new, open an issue first.
+2. Branch from the latest `main` as `type/short-name`, in lower case with hyphens:
+
+   | Type | For |
+   | --- | --- |
+   | `feature/` | Something new people can use |
+   | `fix/` | A bug |
+   | `docs/` | Docs only |
+   | `chore/` | Tooling, CI, dependencies, refactors nobody sees |
+
+3. Run the full test suite, then open a pull request against `main` and fill in the template. One issue per pull request.
+4. CI has to pass on Linux and Windows. The macOS jobs run too, but don't block a merge, because their runners are
+   scarce. On your first pull request, CI waits until the maintainer has read the change and approved the run.
+5. The maintainer reviews and merges. The branch is deleted afterwards.
+
+## AI tools
+
+AI coding tools are welcome. A person is responsible for every change and reads it before it is merged. When a tool
+wrote most of a pull request, say so in one line of the description.
+
+## Repository settings (owner)
+
+[.github/rulesets/main.json](.github/rulesets/main.json) is the source of truth for the rules on `main`: no deletion or
+force-push, and changes arrive by pull request with CI passing. The required checks are named after the jobs in
+`test.yml`, so change both together. To apply an edit, get the id from
+`gh api repos/ishaanmanoor/agent-audit/rulesets`, then:
+
+```sh
+gh api -X PUT repos/ishaanmanoor/agent-audit/rulesets/<id> --input .github/rulesets/main.json
+```
