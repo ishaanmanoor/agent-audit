@@ -138,7 +138,7 @@ rules:
     severity: ERROR
     metadata:
       cwe: ["CWE-347"]
-      agent_audit: {rule_id: go-web.auth.jwt-algorithm, area: auth, severity: high, confidence: likely, pack: go-web}
+      agent_audit: {rule_id: go-web.auth.jwt-algorithm, area: auth, severity: medium, confidence: likely, pack: go-web}
     pattern-either:
       - pattern: |
           jwt.Parse($RAW, func($TOKEN *jwt.Token) ($TYPE, error) { return $KEY, nil })

@@ -61,8 +61,8 @@ sub-routers, so which middleware covers a route has to be read, not assumed.
 
 ### go-web.auth.jwt-algorithm
 - **Area:** auth
-- **Severity guide:** critical when a token can be forged; high when the algorithm is merely not pinned.
-- **Look for:** a `golang-jwt` key function that returns the key without checking `token.Method` and no `jwt.WithValidMethods`; `ParseUnverified` used for decisions; claims used before the error is checked. With an RSA or ECDSA public key this allows algorithm confusion in libraries that accept the key as an HMAC secret.
+- **Severity guide:** critical when a token can be forged; medium when the algorithm is merely not pinned.
+- **Look for:** a `golang-jwt` key function that returns the key without checking `token.Method` and no `jwt.WithValidMethods`; `ParseUnverified` used for decisions; claims used before the error is checked. `golang-jwt` checks that the key's type fits the algorithm, so this is only forgeable when an RSA or ECDSA public key is returned as raw bytes, which an HMAC method accepts as its secret.
 - **Not a finding when:** the parser has `jwt.WithValidMethods`, or the key function rejects any other method type.
 - **Fix:** `jwt.Parse(raw, keyFunc, jwt.WithValidMethods([]string{"HS256"}))`.
 
