@@ -40,7 +40,8 @@ findings say so and rank one level below the advisory's severity, which stays in
 
 ## Run it
 
-Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md.
+Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md. Ask for a `quick`,
+`standard` (default) or `deep` review, or set `depth` in `audit.config.yml`; the report says which one ran.
 
 ### Claude Code
 
