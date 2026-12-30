@@ -1,0 +1,1 @@
+{ "mail_relay": "relay.internal", "mail_relay_password": "set-at-deploy" }

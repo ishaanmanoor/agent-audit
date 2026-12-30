@@ -203,7 +203,7 @@ For every candidate, before you write it down:
 Leave these out of findings (put real hardening advice in `notes.md` instead):
 
 - Denial of service and resource exhaustion, except missing rate limits on login, signup,
-  password reset, OTP and endpoints that spend money.
+  password reset, OTP, anything else that checks a password, and endpoints that spend money.
 - Theoretical race conditions with no concrete impact. A race that creates money, credits or
   stock, or reuses a one-time token, has one: report it.
 - Missing defence-in-depth with no exploit path on its own (missing CSP alone, missing audit
