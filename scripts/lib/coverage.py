@@ -35,6 +35,11 @@ _JOBS = [
     (re.compile(r"^\s*(?:async\s+)?scheduled\s*\(()"), "scheduled handler%s"),
     (re.compile(r"^\s*@(?:\w+\.)?(?:shared_task|task|scheduled_job|periodic_task)\b()"), "task%s"),
 ]
+_PAGES_FN = re.compile(r"\bexport\s+(?:(?:async\s+)?function\s*\*?\s*|(?:const|let|var)\s+)onRequest"
+                       r"(Get|Post|Put|Patch|Delete|Head|Options)?\b")
+_WORKER = re.compile(r"^[ \t]*export\s+default\s*\{", re.M)
+_WORKER_FETCH = re.compile(r"(?:^|[{,])[ \t]*(?:async\s+)?fetch\s*(?:\([^)]*\)\s*(?::[^{;]{1,80})?\{|[:,}])", re.M)
+_IPC = re.compile(r"\bipcMain\.(?:handle|handleOnce|on|once)\s*\(\s*['\"`]?([\w:./-]+)")
 _JS_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
 
 
@@ -46,6 +51,19 @@ def _route_path(rpath):
         if m:
             return m.group(1) or "/"
     return None
+
+
+def _pages_path(rpath):
+    """URL path of a Cloudflare Pages Function: functions/api/[id].js -> /api/:id, else None."""
+    m = re.search(r"(?:^|/)functions/(.+)\.[cm]?[jt]sx?$", rpath)
+    if not m or re.search(r"(?:^|/)supabase/functions/", rpath):
+        return None
+    parts = m.group(1).split("/")
+    if parts[-1] == "index":
+        parts.pop()
+    elif parts[-1] == "_middleware":
+        parts[-1] = "* (middleware)"
+    return "/" + "/".join(re.sub(r"^\[(\w+)\]$", r":\1", re.sub(r"^\[\[(\w+)\]\]$", r":\1*", p)) for p in parts)
 
 
 def _comment(line):
@@ -71,6 +89,14 @@ def discover(rpath, text):
     first = next((l for l in lines if l.strip() and not _comment(l)), "")
     actions_file = is_js and bool(_USE_SERVER.match(first))
     edge_fn = re.search(r"(?:^|/)supabase/functions/([^/]+)/index\.[jt]s$", rpath)
+    pages_fn = _pages_path(rpath) if is_js else None
+    worker = _WORKER.search(text) if is_js else None
+    if worker:
+        m = _WORKER_FETCH.search(text, worker.end() - 1)
+        if m:
+            line = text.count("\n", 0, text.index("fetch", m.start()))
+            if not _comment(lines[line]):
+                add("route", line, "worker fetch")
     pages_api = fs_route is not None and "/pages/api" in "/" + rpath
 
     for i, line in enumerate(lines):
@@ -95,6 +121,13 @@ def discover(rpath, text):
                 name = next((n for j in range(i - 1, max(i - 6, -1), -1)
                              for n in [_FN_NAME.search(lines[j])] if n), None)
                 add("server-action", i, (name.group(1) or name.group(2)) if name else "inline action")
+            m = _PAGES_FN.search(line) if pages_fn else None
+            if m:
+                label = "%s %s" % ((m.group(1) or "any").upper(), pages_fn)
+                add(_kind(label), i, label)
+            m = _IPC.search(line)
+            if m:
+                add("rpc", i, "ipc %s" % m.group(1))
             m = _TRPC.match(line)
             if m:
                 add("rpc", i, "procedure %s" % m.group(1))
@@ -131,6 +164,10 @@ def discover(rpath, text):
                     add("job", i, fmt % (" " + m.group(1) if m.group(1) else ""))
                     break
     return out
+
+
+def is_pages_function(entry):
+    return _pages_path(entry["path"]) is not None and entry["kind"] in ("route", "webhook")
 
 
 def _norm(path):

@@ -31,6 +31,7 @@ LANGS = {
 IMPORT_SIGNALS = [
     (re.compile(r"^\s*(import|from)\s+sqlite3\b", re.M), ("database", "SQLite")),
     (re.compile(r"require\(['\"]node:sqlite['\"]\)|from ['\"]node:sqlite['\"]"), ("database", "SQLite")),
+    (re.compile(r"\bTURSO_(?:DATABASE_)?(?:URL|TOKEN|AUTH_TOKEN)\b|\blibsql://"), ("database", "libSQL/Turso")),
 ]
 
 DEP_SIGNALS = {
@@ -48,6 +49,7 @@ DEP_SIGNALS = {
     "@neondatabase/serverless": ("database", "Neon"), "@planetscale/database": ("database", "PlanetScale"),
     "mongodb": ("database", "MongoDB"), "mongoose": ("database", "MongoDB"), "prisma": ("database", "Prisma"),
     "@prisma/client": ("database", "Prisma"), "drizzle-orm": ("database", "Drizzle"),
+    "electron": ("framework", "Electron"), "@tursodatabase/serverless": ("database", "libSQL/Turso"),
     "@libsql/client": ("database", "libSQL/Turso"), "sqlalchemy": ("database", "SQLAlchemy"),
     "redis": ("database", "Redis"), "ioredis": ("database", "Redis"), "firebase": ("database", "Firebase"),
     "firebase-admin": ("database", "Firebase"), "sqlite3": ("database", "SQLite"),
@@ -138,6 +140,22 @@ def match_pack(pack, project, all_deps, rpaths, source_texts):
     return None
 
 
+# top-level folders that hold no deployed code, so finding no entry point there is expected
+_SUPPORT_DIRS = re.compile(r"^(?:\..*|tests?|__tests__|specs?|e2e|docs?|examples?|fixtures?|scripts?|tools?|types?|migrations)$", re.I)
+
+
+def silent_folders(rpaths, entries):
+    """[{folder, files}] for top-level source folders where discovery found nothing, biggest first."""
+    counts = {}
+    for r in rpaths:
+        top, _, rest = r.partition("/")
+        if rest and LANGS.get(os.path.splitext(r)[1].lower(), "SQL") != "SQL" and not _SUPPORT_DIRS.match(top):
+            counts[top] = counts.get(top, 0) + 1
+    for e in entries:
+        counts.pop(e["path"].split("/")[0], None)
+    return [{"folder": k, "files": n} for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
 def git_info(project):
     git = safe_which("git", project)
     if not git:
@@ -218,6 +236,8 @@ def run(project, cfg, changes=None):
     for fname, label in DEPLOY_FILES.items():
         if fname in rpaths or any(r.startswith(fname + "/") for r in rpaths):
             found["deploy"].add(label)
+    if any(re.search(r"(?:^|/)wrangler\.(?:toml|jsonc?)$", r) for r in rpaths):  # often one per app, not at the root
+        found["deploy"].add("Cloudflare Workers")
 
     source_texts = []
     entry_points = []
@@ -229,6 +249,9 @@ def run(project, cfg, changes=None):
         if found_here:
             entries.extend(found_here)
             entry_points.append({"path": rpath, "handlers": len(found_here)})
+    if any(coverage.is_pages_function(e) for e in entries):
+        found["deploy"].add("Cloudflare Pages")
+    silent = [] if changes is not None else silent_folders(rpaths, entries)
     if changes is not None:  # diff review: the coverage ledger is the handlers in changed files
         entries = [e for e in entries if e["path"] in changes["files"]]
         entry_points = [e for e in entry_points if e["path"] in changes["files"]]
@@ -277,6 +300,7 @@ def run(project, cfg, changes=None):
         "entry_points": entry_points[:60],
         "entries": entries[:coverage.MAX_ENTRIES],
         "entries_total": len(entries),
+        "folders_without_entries": silent,
         "git": git_info(project),
         "diff": changes,
         "instructions": project_instructions(cfg),
@@ -303,6 +327,9 @@ def summary(r):
     if r["entries"]:
         lines.append("  By kind: %s" % digest.entry_counts(r["entries"]))
         lines += digest.top_files(r["entries"])
+    if r["folders_without_entries"]:
+        lines.append("No entry point found in: %s. Check by hand." % ", ".join(
+            "%s/ (source files: %d)" % (digest.place(x["folder"]), x["files"]) for x in r["folders_without_entries"][:10]))
     if r["instructions"]:
         lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
     lines.append("Packs loaded:")

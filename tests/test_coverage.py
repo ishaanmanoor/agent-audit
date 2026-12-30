@@ -9,6 +9,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from lib import coverage  # noqa: E402
+import recon  # noqa: E402
 import report  # noqa: E402
 
 
@@ -118,6 +119,53 @@ class ReportTest(unittest.TestCase):
     def test_old_recon_has_no_section(self):
         self.assertIsNone(report.inventory({"entry_points": []}, None))
         self.assertNotIn("Entry point coverage", report.render("/p", self.DOC, {}, [], "", None))
+
+
+class CloudflareAndElectronTest(unittest.TestCase):
+    def labels(self, path, text):
+        return [(e["kind"], e["line"], e["label"]) for e in coverage.discover(path, text)]
+
+    def test_pages_functions(self):
+        for path, line, label in [
+            ("functions/api/files/[id].js", "export async function onRequestGet({ params }) {", "GET /api/files/:id"),
+            ("functions/index.ts", "export const onRequest: PagesFunction = async () => {", "ANY /"),
+            ("site/functions/l/[[path]].js", "export const onRequestPost = [auth, save];", "POST /l/:path*"),
+            ("functions/api/_middleware.js", "export function onRequest(c) {", "ANY /api/* (middleware)"),
+        ]:
+            with self.subTest(path):
+                self.assertEqual(self.labels(path, line + "\n"), [("route", 1, label)])
+
+    def test_not_pages_functions(self):
+        self.assertEqual(self.labels("src/api.js", "export function onRequestGet() {}\n"), [])
+        self.assertEqual(self.labels("functions/a.js", "import { onRequestGet } from './b.js';\n// export function onRequest() {}\n"), [])
+
+    def test_worker_fetch(self):
+        self.assertEqual(self.labels("relay/src/index.js", "export default {\n  async fetch(request, env) {\n    return x;\n  },\n};\n"),
+                         [("route", 2, "worker fetch")])
+        self.assertEqual(self.labels("w.ts", "export default { fetch: app.fetch } satisfies ExportedHandler;\n"), [("route", 1, "worker fetch")])
+        self.assertEqual(self.labels("w.js", "export default {\n  name: 'x',\n  async load() {\n    const r = await fetch(url);\n  },\n};\n"), [])
+
+    def test_electron_ipc(self):
+        src = "ipcMain.handle('updates:check', async e => {});\nipcMain.on(CHANNEL, go);\nipcRenderer.on('x', y);\n"
+        self.assertEqual(self.labels("desktop/main.js", src), [("rpc", 1, "ipc updates:check"), ("rpc", 2, "ipc CHANNEL")])
+
+    def test_recon_lists_all_three_and_names_the_silent_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in {
+                "functions/api/a.js": "export function onRequestPost() {}\n",
+                "relay/index.js": "export default {\n  fetch(r) {\n  },\n};\n", "relay/wrangler.toml": "name = 'r'\n",
+                "desktop/main.js": "ipcMain.handle('a', b);\n", "engine/run.js": "loop();\n", "tests/a.js": "x();\n",
+                "package.json": '{"devDependencies": {"electron": "1"}}',
+            }.items():
+                os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+                with open(os.path.join(d, name), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            r = recon.run(d, {})
+        self.assertEqual(sorted(e["label"] for e in r["entries"]), ["POST /api/a", "ipc a", "worker fetch"])
+        self.assertEqual(r["folders_without_entries"], [{"folder": "engine", "files": 1}])
+        self.assertIn("No entry point found in: engine/ (source files: 1)", recon.summary(r))
+        self.assertEqual(r["deploy"], ["Cloudflare Pages", "Cloudflare Workers"])
+        self.assertEqual(r["frameworks"], ["Electron"])
 
 
 class EndToEndTest(unittest.TestCase):
