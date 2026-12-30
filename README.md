@@ -197,6 +197,9 @@ python scripts/probe.py <project> --mcp staging --path /mcp --send   # MCP endpo
 python packs/supabase/checks/rls_probe.py <project> --send           # Supabase tables as anon and test users
 ```
 
+With two or more test accounts, a plan item with an `owner` reads that account's record as every other account and
+anonymously, and reports replies that match.
+
 The scripts only contact hosts in `live.targets`, never follow redirects, send only
 `GET`/`HEAD`/`OPTIONS` (plus MCP list calls and Supabase sign-in), apply the rate limit and
 request budget, and log every request to `.security-audit/live/requests.json`. A production
