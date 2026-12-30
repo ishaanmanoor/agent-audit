@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import coverage, diff, digest, miniyaml  # noqa: E402
 from lib.findings import redact  # noqa: E402
-from lib.common import (OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
+from lib.common import (DEPTHS, OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
                         iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
 
 LANGS = {
@@ -41,6 +41,8 @@ DEP_SIGNALS = {
     "@sveltejs/kit": ("framework", "SvelteKit"), "nuxt": ("framework", "Nuxt"),
     "flask": ("framework", "Flask"), "django": ("framework", "Django"), "fastapi": ("framework", "FastAPI"),
     "rails": ("framework", "Rails"), "laravel/framework": ("framework", "Laravel"),
+    "github.com/gin-gonic/gin": ("framework", "Gin"), "github.com/labstack/echo/v4": ("framework", "Echo"),
+    "github.com/go-chi/chi/v5": ("framework", "chi"), "github.com/gofiber/fiber/v2": ("framework", "Fiber"),
     "@supabase/supabase-js": ("database", "Supabase"), "@supabase/ssr": ("database", "Supabase"),
     "supabase": ("database", "Supabase"), "pg": ("database", "Postgres"), "postgres": ("database", "Postgres"),
     "psycopg2": ("database", "Postgres"), "psycopg": ("database", "Postgres"), "mysql2": ("database", "MySQL"),
@@ -334,6 +336,8 @@ def summary(r):
         "Project: %s (%d files)" % (r["project"], r["file_count"]),
         "Languages: %s" % (", ".join("%s (%d)" % kv for kv in r["languages"].items()) or "none detected"),
     ]
+    if r.get("depth", "standard") != "standard":
+        lines.append("Depth: %s (see \"Depth\" in AUDIT.md)" % r["depth"])
     for key in ("frameworks", "databases", "auth", "services", "mcp", "deploy"):
         if r[key]:
             lines.append("%s: %s" % (key.capitalize(), ", ".join(r[key])))
@@ -365,6 +369,7 @@ def main():
     ap.add_argument("--config")
     ap.add_argument("--diff", nargs="?", const="", metavar="BASE",
                     help="review only what changed since BASE (default: merge base with the default branch)")
+    ap.add_argument("--depth", choices=DEPTHS, help="how far to review (default: `depth` in the config, else standard)")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     cfg = load_config(project, args.config)
@@ -375,8 +380,13 @@ def main():
         except diff.DiffError as exc:
             eprint("--diff: %s" % exc)
             sys.exit(2)
+    depth = args.depth or cfg.get("depth") or "standard"
+    if depth not in DEPTHS:
+        eprint("depth in the config must be one of %s; using standard" % ", ".join(DEPTHS))
+        depth = "standard"
     fresh_run(project)
     result = run(project, cfg, changes)
+    result["depth"] = depth
     out = args.out or os.path.join(out_dir(project), "recon.json")
     write_json(out, result)
     print(summary(result))

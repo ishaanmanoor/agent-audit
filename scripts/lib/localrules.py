@@ -10,6 +10,7 @@ import re
 import shutil
 
 from .common import inside, read_text
+from .findings import untrusted
 
 FOLDERS = (".security-audit/rules", ".semgrep/agent-audit")  # a draft replaces the kept rule it edits
 LIMIT = 50
@@ -47,22 +48,50 @@ def collect(project, dest):
     return ids, bad
 
 
-def _passed(out):
-    """Ids that passed in `semgrep --test --json` output, or None when Semgrep gave no result."""
+def _checks(out):
+    """{id: result} from `semgrep --test --json` output, or None when Semgrep gave no result."""
     try:
         results = json.loads(out)["results"]
-        return {rule for r in results.values() for rule, c in r["checks"].items() if c["passed"] and c["matches"]}
+        return {rule: c for r in results.values() for rule, c in r["checks"].items()}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
+def _why(check, test):
+    """Why one rule's result is a failure, or "" when it passed."""
+    if check is None:
+        return "Semgrep reported no result for it"
+    if check.get("passed") and check.get("matches"):
+        return ""
+    errors = [str(e.get("message", "")) for e in check.get("errors") or [] if isinstance(e, dict)]
+    if errors:
+        return untrusted(errors[0], 200)
+    missed, extra = set(), set()
+    for m in (check.get("matches") or {}).values():
+        expected, reported = set(m.get("expected_lines") or []), set(m.get("reported_lines") or [])
+        missed |= expected - reported
+        extra |= reported - expected
+    parts = ["%s line %s of %s" % (what, ",".join(map(str, sorted(lines)[:6])), test)
+             for what, lines in (("no match on", missed), ("unwanted match on", extra)) if lines]
+    return "; ".join(parts)
+
+
 def failing(dest, ids, run):
-    """Ids whose own test does not pass. run(args) runs Semgrep in dest and returns its stdout."""
+    """{id: why} for rules whose own test does not pass. run(args) runs Semgrep in dest: (stdout, stderr)."""
     args = ["scan", "--test", "--json", "--metrics=off", "--disable-version-check", "--config"]
-    passed = _passed(run(args + [".", "."])) if ids else set()
-    if passed is None:  # one malformed rule stops the whole batch: test them one by one
-        passed = set()
+    tests = {rule: next(n for n in os.listdir(dest) if os.path.splitext(n)[0] == rule and n != rule + ".yml")
+             for rule in ids}
+    checks = _checks(run(args + [".", "."])[0]) if ids else {}
+    broken = {}
+    if checks is None:  # one malformed rule stops the whole batch: test them one by one
+        checks = {}
         for rule in ids:
-            test = next(n for n in os.listdir(dest) if os.path.splitext(n)[0] == rule and n != rule + ".yml")
-            passed |= _passed(run(args + [rule + ".yml", test])) or set()
-    return [rule for rule in ids if rule not in passed]
+            out, err = run(args + [rule + ".yml", tests[rule]])
+            alone = _checks(out)
+            if alone is None:  # it could not be read at all; keep what Semgrep said, without its traceback
+                said = (out + "\n" + err).split("Traceback")[0].replace(dest + os.sep, "")
+                broken[rule] = untrusted(said, 200) if said.strip() else "Semgrep gave no result"
+            else:
+                checks.update(alone)
+    why = {rule: broken.get(rule) or _why(checks.get(rule), tests[rule]) for rule in ids}
+    return {rule: "fails its own test: " + reason for rule, reason in why.items() if reason}

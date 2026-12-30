@@ -19,7 +19,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from lib.common import safe_which  # noqa: E402
+from lib.common import DEPTHS, safe_which  # noqa: E402
 from lib.findings import redact  # noqa: E402
 
 PROMPT = (
@@ -105,6 +105,51 @@ def agent_cmd(agent, project, prompt=PROMPT):
     sys.exit("unknown agent %s" % agent)
 
 
+def usage(path):
+    """Tokens and cost from a Claude Code or Codex JSON transcript, or {} when it records none.
+
+    Read this before redact_file, which masks long numbers that follow the word "token"."""
+    total, result = {}, None
+
+    def add(**counts):
+        for key, n in counts.items():
+            total[key] = total.get(key, 0) + (n or 0)
+
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                event = json.loads(line)
+                kind = event.get("type")
+            except (ValueError, AttributeError):
+                continue
+            if kind == "result":  # Claude Code, once, at the end
+                result = event
+            elif kind == "turn.completed":  # Codex, per turn; its input count includes the cached part
+                u = event.get("usage") or {}
+                cached = u.get("cached_input_tokens") or 0
+                add(input=(u.get("input_tokens") or 0) - cached, cache_read=cached, output=u.get("output_tokens"))
+    if result:
+        # modelUsage covers subagents and every model; usage is the main conversation only
+        for u in (result.get("modelUsage") or {}).values():
+            add(input=u.get("inputTokens"), cache_read=u.get("cacheReadInputTokens"),
+                cache_write=u.get("cacheCreationInputTokens"), output=u.get("outputTokens"))
+        if not total:
+            u = result.get("usage") or {}
+            add(input=u.get("input_tokens"), cache_read=u.get("cache_read_input_tokens"),
+                cache_write=u.get("cache_creation_input_tokens"), output=u.get("output_tokens"))
+        if result.get("total_cost_usd") is not None:
+            total["cost_usd"] = result["total_cost_usd"]
+    return total
+
+
+def usage_line(counts):
+    if not counts:
+        return "Tokens and cost: not reported by this agent"
+    text = ", ".join("%s %d" % (k.replace("_", " "), counts[k])
+                     for k in ("input", "cache_write", "cache_read", "output") if k in counts)
+    return "Tokens: %s; cost: %s" % (text, "$%.2f" % counts["cost_usd"] if "cost_usd" in counts else "not reported")
+
+
 def redact_file(path):
     """Mask secrets the agent echoed from the project before the transcript is kept or shared."""
     if not os.path.isfile(path):
@@ -153,6 +198,7 @@ def main():
     ap.add_argument("--expected", help="answer key for --project; must be outside the project tree")
     ap.add_argument("--cleanup", action="store_true", help="delete the temp copy and transcript after scoring")
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--depth", choices=DEPTHS, help="ask the agent for this audit depth")
     ap.add_argument("--prescan", action="store_true",
                     help="run recon and scans on the host first, as a user would when the agent's sandbox can't")
     ap.add_argument("--strict", action="store_true", help="also fail on severity or confidence outside the answer key")
@@ -176,6 +222,8 @@ def main():
             subprocess.run([sys.executable, os.path.join(ROOT, "scripts", script), project], check=True,
                            stdout=subprocess.DEVNULL)
         prompt = PROMPT + " I already ran recon.py and scan.py in my terminal; continue from the existing results."
+    if args.depth:
+        prompt += " Use %s depth." % args.depth
     cmd = agent_cmd(args.agent, project, prompt)
     log = os.path.join(base, "transcript.jsonl")
     print("Project: %s\nTranscript: %s\nRunning %s..." % (project, log, args.agent), flush=True)
@@ -187,8 +235,10 @@ def main():
             code = proc.returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
+    spent = usage(log)
     redact_file(log)
     print("Agent exit: %s after %s" % (code, str(datetime.datetime.now() - start).split(".")[0]))
+    print(usage_line(spent))
 
     findings = os.path.join(project, ".security-audit", "findings.json")
     report = os.path.join(project, ".security-audit", "security-report.md")

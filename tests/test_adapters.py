@@ -70,6 +70,43 @@ class InstallTest(unittest.TestCase):
             with open(os.path.join(d, ".gitignore"), encoding="utf-8") as fh:
                 self.assertEqual(fh.read().count(".security-audit/"), 1)
 
+    def installed(self, agent, project, *args):
+        """Run the installer for one agent; return {relative path: text} of what the project now holds."""
+        run_install("--agent", agent, "--project", project, *args)
+        found = {}
+        for root, _, files in os.walk(project):
+            for name in files:
+                with open(os.path.join(root, name), encoding="utf-8") as fh:
+                    found[os.path.relpath(os.path.join(root, name), project).replace(os.sep, "/")] = fh.read()
+        return found
+
+    def test_kimi_alone_gets_the_skill_and_agents_md(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = self.installed("kimi", d)
+        self.assertEqual(sorted(files), [".agents/skills/agent-audit/SKILL.md", ".gitignore", "AGENTS.md"])
+        audit = ROOT.replace("\\", "/") + "/AUDIT.md"
+        self.assertIn("name: agent-audit", files[".agents/skills/agent-audit/SKILL.md"])
+        self.assertIn(audit, files[".agents/skills/agent-audit/SKILL.md"])
+        self.assertIn(audit, files["AGENTS.md"])
+
+    def test_cursor_alone_gets_an_on_request_rule_and_a_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = self.installed("cursor", d)
+        rule, command = ".cursor/rules/agent-audit.mdc", ".cursor/commands/audit.md"
+        self.assertEqual(sorted(files), [command, rule, ".gitignore"])
+        head = files[rule].split("---")[1]
+        self.assertRegex(head, r"(?m)^description: .{40,}")
+        self.assertRegex(head, r"(?m)^alwaysApply: false$")
+        for name in (rule, command):
+            self.assertIn(ROOT.replace("\\", "/") + "/AUDIT.md", files[name])
+            self.assertNotIn("{{", files[name])
+
+    def test_cursor_says_it_has_no_user_wide_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = run_install("--agent", "cursor", "--user", "--project", d)
+            self.assertIn("no user-wide install", out)
+            self.assertEqual(os.listdir(d), [])
+
     def test_never_overwrites_foreign_files(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, ".agents", "skills", "agent-audit"))

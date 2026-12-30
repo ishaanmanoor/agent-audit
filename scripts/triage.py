@@ -411,7 +411,8 @@ def main():
         eprint("INVALID %s[%s]: %s" % (name, idx, "; ".join(errs[:4])))
     verdicts = read_json(os.path.join(od, "verdicts.json"), [])
     info = {}
-    changes = (read_json(os.path.join(od, "recon.json")) or {}).get("diff")
+    recon = read_json(os.path.join(od, "recon.json")) or {}
+    changes = recon.get("diff")
     final, dropped = triage(project, candidates, cfg.get("suppress") or [], verdicts, info=info,
                             accepted_risks=cfg.get("accepted_risks") or [], changes=changes)
     accepted = [d for d in dropped if d.get("kind") == "accepted"]
@@ -466,7 +467,7 @@ def main():
         loc = f["locations"][0]
         print("  %s %-8s %-9s %s  [%s%s]" % (f["id"], f["severity"], f["confidence"], untrusted(f["title"]),
                                              loc["path"], ":%s" % loc["start_line"] if loc.get("start_line") else ""))
-    for f in final:
+    for f in final if recon.get("depth") != "quick" else ():  # quick runs skip the verification pass
         if f["severity"] in SEVERITIES[:2] and not f.get("independently_verified"):
             print("VERIFY: %s %s %s is %s and has no independent check" % (f["id"], f["fingerprint"],
                                                                         untrusted(f["title"], 60), f["severity"]))

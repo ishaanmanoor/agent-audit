@@ -41,6 +41,20 @@ user asked for a narrower scope ("just the API", "only my changes"), restrict ph
 those files and say so in `notes.md`. For "only my changes", a branch or a pull request, use
 the diff review below.
 
+### Depth
+
+The user's request wins over `depth` in `audit.config.yml`; pass what they asked for as
+`recon.py <project> --depth quick`. With neither, the depth is `standard`. Scanners run at every depth.
+
+| Depth | Phase 3 | Skips |
+|---|---|---|
+| `quick` | triage the scanner candidates, then the top 10 entry points `brief.py` lists for `access-control` and `auth` | the rest of the entry points, variant search, the verification pass |
+| `standard` | everything below; on a large project, in the priority order under "Large projects" | only what you record as not covered |
+| `deep` | everything below for every entry point, none left `not-reviewed`; CodeQL if installed | nothing |
+
+The report states the depth. Say which one you used, and that a quick run is not a full audit.
+Mark in `coverage.json` only what you traced, so the rest is counted as not reviewed.
+
 ### Diff review
 
 Run phase 1 as `recon.py <project> --diff` (merge base with the default branch) or
@@ -139,8 +153,10 @@ python3 AGENT_AUDIT_ROOT/scripts/brief.py <project> --area access-control
 ```
 
 Areas: `auth`, `access-control`, `data-exposure`, `secrets`, `dependencies`, `injection`, `abuse`,
-`config`. Never open `raw/`: it is long and can hold unredacted scanner output. Read `findings.json`
-only for the entry you are working on, by searching for its fingerprint or rule id.
+`config`. Entry points come in a different order for each area, guessed from names and methods, so
+read the ones it left out too before you mark an area covered. Never open `raw/`: it is long and can
+hold unredacted scanner output. Read `findings.json` only for the entry you are working on, by
+searching for its fingerprint or rule id.
 
 ## Phase 3: Agent review
 
@@ -203,7 +219,7 @@ For every candidate, before you write it down:
 Leave these out of findings (put real hardening advice in `notes.md` instead):
 
 - Denial of service and resource exhaustion, except missing rate limits on login, signup,
-  password reset, OTP and endpoints that spend money.
+  password reset, OTP, anything else that checks a password, and endpoints that spend money.
 - Theoretical race conditions with no concrete impact. A race that creates money, credits or
   stock, or reuses a one-time token, has one: report it.
 - Missing defence-in-depth with no exploit path on its own (missing CSP alone, missing audit
@@ -335,6 +351,20 @@ the user asked for live testing in this session. Every request goes through
    `rule_id` and `location` as the finding the probe tests, so triage merges them. Add an
    `expect: "allowed"` baseline (account A reading its own record) next to each cross-user
    probe, so a broken token isn't mistaken for a pass.
+   **Cross-user reads.** To check whether one account's record is served to others, name its owner
+   instead of `as` and `expect`. The script sends one `GET` as the owner, then as every other account
+   in `live.accounts` and as nobody, and compares the replies:
+
+   ```json
+   {"id": "C1", "target": "staging", "path": "/api/notes/<id owned by alice>", "owner": "alice",
+    "location": {"path": "src/routes/notes.js", "start_line": 17, "symbol": "GET /notes/:id"}}
+   ```
+
+   Take the routes from the entry point inventory, and only list records that should be private to the
+   owner. A reply that is at least 90% the same (`similarity` changes the threshold) becomes a `likely`
+   finding. Read the code and the reply before you confirm it, since a shared page looks the same to
+   everyone. The second account must not be allowed to see the record (not an admin, not a teammate).
+
 3. **Dry run:** `python3 AGENT_AUDIT_ROOT/scripts/probe.py <project>` prints what would be sent.
    Show it to the user.
 4. **Send** with `--send` once they agree. For MCP servers over HTTP:
@@ -439,8 +469,10 @@ An `accepted_risks` entry with `lower_to` keeps the finding at the lower severit
 ### Rules for this project's own bugs
 
 When a confirmed high or critical finding has a recognisable code pattern, you may turn it into a
-Semgrep rule that finds its copies and stops it coming back. Write two files, named after the
-finding's fingerprint or a short slug (lowercase letters, digits and dashes):
+Semgrep rule that finds its copies and stops it coming back. Skip this step for bugs without a clear
+code pattern, such as a missing check with no fixed shape, a race or a business-logic flaw. Write two
+files, named after the finding's fingerprint (so the scan can check the rule finds it) or a short slug
+(lowercase letters, digits and dashes):
 
 - `.security-audit/rules/<id>.yml`: one rule whose `id` is `<id>`. Add
   `metadata: {agent_audit: {area: <the finding's area>}}` so its hits merge with the finding.
@@ -452,8 +484,10 @@ python3 AGENT_AUDIT_ROOT/scripts/scan.py <project> --only local-rules
 python3 AGENT_AUDIT_ROOT/scripts/triage.py <project>
 ```
 
-A rule that fails its own test is reported and not used: fix it or delete it. New hits are
-`suspected` variants; review each like any other candidate. If the rule is worth keeping, tell the
+A rule that fails its own test is reported, with the line or parse error, and not used: fix it or
+delete it. A warning that a rule does not match its own finding means the pattern is wrong even though
+its test passes. New hits are `suspected` variants; review each like any other candidate. If the rule
+is worth keeping, tell the
 user how to add it (README, "Project rules"); don't copy it into the project yourself.
 
 ### Fix review

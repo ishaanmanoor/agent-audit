@@ -270,8 +270,7 @@ def local_rules(project, cfg, raw_dir, changes=None):
         exe = which("semgrep")
         if not exe:
             return {"status": "missing", "install": INSTALL_HINTS.get("semgrep", "")}, []
-        for rule in localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300)[1]):
-            bad[rule] = "fails its own test"
+        bad.update(localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300)[1:]))
         good = [rule for rule in ids if rule not in bad]
         status, found = {"status": "ran", "findings": 0}, []
         if good:
@@ -286,7 +285,34 @@ def local_rules(project, cfg, raw_dir, changes=None):
     if bad:
         notes = "; ".join("%s: %s" % (untrusted(rule), why) for rule, why in sorted(bad.items())[:10])
         status["note"] = "; ".join(filter(None, [status.get("note"), "%d rules not used (%s)" % (len(bad), notes)]))
+    if status["status"] == "ran":
+        status["note"] = "; ".join(filter(None, [status.get("note")] + missed_bugs(project, good, found, changes)))
+        if not status["note"]:
+            del status["note"]
     return status, found
+
+
+def missed_bugs(project, rules, found, changes=None):
+    """Warnings for rules that don't find what they were written for, though their own test passes."""
+    triaged = read_json(os.path.join(out_dir(project), "findings.json"), None) or {}
+    known = {f.get("fingerprint"): f for f in triaged.get("findings") or []}
+    notes, silent = [], []
+    for rule in rules:
+        hits = [f["locations"][0] for f in found if f["rule_id"] == "local." + rule]
+        bug = known.get(rule)
+        if bug:
+            locs = [x for x in bug["locations"] if not changes or x["path"] in changes["files"]]
+            if locs and not any(h["path"] == x["path"] and x.get("start_line", 1) - 3 <= h["end_line"]
+                                and h["start_line"] <= x.get("end_line", x.get("start_line", 1)) + 3
+                                for h in hits for x in locs):
+                notes.append("WARNING: rule %s does not match its own finding at %s:%s" % (
+                    rule, digest.place(locs[0]["path"]), locs[0].get("start_line", "?")))
+        elif not hits and not changes and os.path.isfile(os.path.join(project, ".security-audit", "rules", rule + ".yml")):
+            silent.append(rule)  # a kept rule that matches nothing is doing its job; a new draft is not
+    if silent:
+        notes.append("new rules that match nothing in the project, not even the bug they were written for: %s"
+                     % ", ".join(silent[:10]))
+    return notes
 
 
 # --- gitleaks ---
@@ -481,6 +507,9 @@ def osv(project, cfg, raw_dir):
                     f["severity"] = "medium"
                 f["description"] += (" This is an indirect dependency and the project has no lockfile, so the "
                                      "version was resolved by osv-scanner and may differ from what gets installed.")
+            lock = os.path.join(project, src)
+            if inside(project, lock) and sbom.dev_only(lock, name):
+                rank_as_development(f, sev if best else "unrated")
             findings.append(f)
     cov = dependency_coverage(project, cfg, scanned)
     status = {"status": "ran", "findings": len(findings), "coverage": cov}
@@ -571,6 +600,15 @@ def dep_finding(tool, eco, name, ver, sev, ids, summaries, path):
         "evidence": "%s report" % tool,
         "_advisories": list(ids),
     }
+
+
+def rank_as_development(f, advisory):
+    """One level below a runtime dependency, with the advisory's own severity still in the title."""
+    f["severity"] = SEVERITIES[min(SEVERITIES.index(f["severity"]) + 1, len(SEVERITIES) - 1)]
+    f["title"] = ("Development-only, advisory %s: %s" % (advisory, f["title"]))[:120]
+    f["description"] += (" The lockfile lists it as a development dependency only, so it is ranked one level below "
+                         "the same advisory in a runtime dependency (advisory severity: %s). Build and CI machines "
+                         "still run it." % advisory)
 
 
 def npm_audit(project, raw_dir):

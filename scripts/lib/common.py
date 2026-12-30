@@ -23,6 +23,7 @@ SOURCE_EXTS = {
 
 SEVERITIES = ["critical", "high", "medium", "low"]
 CONFIDENCES = ["confirmed", "likely", "suspected"]
+DEPTHS = ["quick", "standard", "deep"]  # AUDIT.md says what each one skips
 
 
 class UnsafeOutput(RuntimeError):

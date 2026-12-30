@@ -1,0 +1,14 @@
+{
+  "fixture": "core-logic-app",
+  "packs": ["core", "node-web"],
+  "must_find": [
+    {"id": "voucher-replay-by-encoding", "path": "src/routes/vouchers.js", "lines": [39, 46], "area": ["abuse", "auth"], "min_severity": "high", "note": "the used-code table records the string as sent, while the signature is checked over the decoded bytes", "also": [{"path": "src/routes/vouchers.js", "lines": [12, 19]}], "semgrep": false},
+    {"id": "hidden-file-other-spelling", "path": "src/routes/documents.js", "lines": [22, 28], "area": ["access-control", "injection", "data-exposure"], "min_severity": "medium", "max_severity": "high", "note": "./config/mail.json passes the string comparison and resolves to the hidden file", "semgrep": false},
+    {"id": "email-change-unlimited-password-check", "path": "src/routes/account.js", "lines": [29, 34], "area": ["abuse", "auth"], "min_severity": "medium", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "gift-records-signed-id", "path": "src/routes/vouchers.js", "lines": [25, 32]},
+    {"id": "preview-allowlist", "path": "src/routes/documents.js", "lines": [12, 16]},
+    {"id": "close-account-limited", "path": "src/routes/account.js", "lines": [14, 18]}
+  ]
+}

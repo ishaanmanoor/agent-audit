@@ -41,6 +41,10 @@ _WORKER = re.compile(r"^[ \t]*export\s+default\s*\{", re.M)
 _WORKER_FETCH = re.compile(r"(?:^|[{,])[ \t]*(?:async\s+)?fetch\s*(?:\([^)]*\)\s*(?::[^{;]{1,80})?\{|[:,}])", re.M)
 _IPC = re.compile(r"\bipcMain\.(?:handle|handleOnce|on|once)\s*\(\s*['\"`]?([\w:./-]+)")
 _JS_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+# the path must start with "/", which leaves out r.Header.Get("Accept") and http.Get("https://...")
+_GO_ROUTE = re.compile(r"\b\w+\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Get|Post|Put|Patch|Delete|Head|Options|All)"
+                       r"\(\s*\"(/[^\"]*)\"\s*,")
+_GO_HANDLE = re.compile(r"\.(?:HandleFunc|Handle)\(\s*\"(?:([A-Z]+) )?([^\" /]*/[^\"]*)\"")  # net/http, gorilla
 
 
 def _route_path(rpath):
@@ -85,6 +89,7 @@ def discover(rpath, text):
 
     ext = rpath[rpath.rfind("."):].lower() if "." in rpath else ""
     is_js, is_py, is_sql = ext in _JS_EXTS, ext == ".py", ext == ".sql"
+    is_go = ext == ".go" and not rpath.endswith("_test.go")
     fs_route = _route_path(rpath) if is_js else None
     first = next((l for l in lines if l.strip() and not _comment(l)), "")
     actions_file = is_js and bool(_USE_SERVER.match(first))
@@ -153,6 +158,11 @@ def discover(rpath, text):
                 if m:
                     label = "/%s -> %s" % (m.group(1).lstrip("^/"), m.group(2))
                     add(_kind(label), i, label)
+        elif is_go:
+            m = _GO_ROUTE.search(line) or _GO_HANDLE.search(line)
+            if m:
+                label = "%s %s" % ((m.group(1) or "any").upper(), m.group(2))
+                add(_kind(label), i, label)
         elif is_sql:
             m = _SQL_FN.search(line)
             if m:

@@ -9,8 +9,10 @@ Usage:
 Without --send it prints what it would do and sends nothing.
 """
 import argparse
+import difflib
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -19,6 +21,9 @@ from lib.findings import redact  # noqa: E402
 from lib.live import LiveClient, Refused, env_names, evidence, is_production, resolve_env  # noqa: E402
 
 DENIED = {401, 403, 404}
+SIMILAR = 0.9  # share of lines that must match for two replies to count as the same object
+EMPTY = {"", "[]", "{}", "null"}
+TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?")
 
 
 def account_headers(cfg, name):
@@ -95,6 +100,59 @@ def method_of(item):
     return str(item.get("method", "POST")).upper()
 
 
+def normalise(body):
+    """A reply with key order, layout and timestamps taken out, one value to a line."""
+    try:
+        body = json.dumps(json.loads(body), sort_keys=True, indent=1)
+    except ValueError:
+        pass
+    return TIMESTAMP.sub("<time>", body[:20000]).strip()
+
+
+def similarity(a, b):
+    return 1.0 if a == b else difflib.SequenceMatcher(None, a.splitlines(), b.splitlines(), autojunk=False).ratio()
+
+
+def compare_probe(client, cfg, item):
+    """One "owner" item: read the owner's object, then ask for it as every other account and as nobody."""
+    owner, path = item["owner"], item["path"]
+    threshold = float(item.get("similarity", SIMILAR))
+
+    def get(name):
+        return client.request(item["target"], "GET", path, headers=account_headers(cfg, name), purpose=item["id"])
+
+    others = [a.get("name") for a in (cfg.get("live") or {}).get("accounts") or [] if a.get("name") != owner]
+    if not others:
+        raise Refused("comparing needs a second account in live.accounts")
+    mine = get(owner)
+    wanted = normalise(mine["body"])
+    result = {"id": item["id"], "status": mine["status"], "evidence": evidence(mine, 200), "others": {}}
+    if not 200 <= mine["status"] < 300 or wanted in EMPTY:
+        result["result"] = "baseline-failed"  # nothing of the owner's to recognise
+        return result, None
+    same = {}
+    for name in others + [None]:
+        resp = get(name)
+        ratio = similarity(wanted, normalise(resp["body"])) if 200 <= resp["status"] < 300 else 0.0
+        result["others"][name or "anonymous"] = {"status": resp["status"], "similarity": round(ratio, 2)}
+        if ratio >= threshold:
+            same[name or "anonymous"] = resp
+    result["result"] = "vulnerable" if same else "protected"
+    if not same:
+        return result, None
+    open_to_all = "anonymous" in same
+    who, resp = next(iter((n, r) for n, r in same.items() if n == "anonymous" or not open_to_all))
+    finding = live_finding(dict(item, method="GET", rule_id=item.get("rule_id") or
+                                ("core.authz.missing-auth" if open_to_all else "core.authz.idor"),
+                                title=item.get("title") or "Another caller can read %s's record" % owner), resp)
+    if finding:
+        # alike is not proof: a shared page or a public record looks the same to everyone
+        finding.update(confidence="likely",
+                       description=item.get("note") or "A record belonging to one account was returned to another caller.",
+                       reproduction="GET %s as %s returned what %s gets" % (path, ", ".join(same), owner))
+    return result, finding
+
+
 def run_plan(project, cfg, plan, send):
     client = LiveClient(project, cfg)
     items = plan.get("requests") or []
@@ -107,6 +165,9 @@ def run_plan(project, cfg, plan, send):
             line = "%-6s %-6s %s parallel copies of %s %s as %s, body %s" % (
                 item.get("id"), item.get("target"), item["copies"], method_of(item), item.get("path"),
                 item.get("as") or "anonymous", redact(json.dumps(item.get("body")))[:200])
+        if "owner" in item:
+            line = "%-6s %-6s GET     %s as %s, then every other account and anonymous" % (
+                item.get("id"), item.get("target"), item.get("path"), item["owner"])
         if not send:
             print("would send:", line)
             continue
@@ -114,6 +175,13 @@ def run_plan(project, cfg, plan, send):
             if "copies" in item:
                 result, f = race_probe(client, cfg, item)
                 print("%-12s %d of %d succeeded  %s" % (result["result"], result["successes"], len(result["statuses"]), line))
+                results.append(result)
+                if f:
+                    findings.append(f)
+                continue
+            if "owner" in item:
+                result, f = compare_probe(client, cfg, item)
+                print("%-12s HTTP %s  %s" % (result["result"], result["status"], line))
                 results.append(result)
                 if f:
                     findings.append(f)

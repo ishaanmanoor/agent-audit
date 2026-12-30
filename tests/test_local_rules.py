@@ -97,8 +97,10 @@ class LocalRulesTest(unittest.TestCase):
             "area": "access-control", "source": "agent", "description": "No customer check on the order.",
             "locations": [{"path": "src/orders.js", "start_line": 2}]}]))
         out = self.run_script("scan.py", "--only", "local-rules")
-        for text in ("2 candidates", "2 rules not used", "wrong", "broken", "fails its own test"):
+        for text in ("2 candidates", "2 rules not used", "wrong", "broken", "fails its own test",
+                     "no match on line 2 of wrong.js; unwanted match on line 4 of wrong.js", "danger((("):
             self.assertIn(text, out)
+        self.assertNotIn("match nothing", out)
         found = self.load("candidates/local-rules.json")
         self.assertEqual({(f["rule_id"], f["confidence"], f["severity"]) for f in found},
                          {("local.order-lookup", "suspected", "high")})
@@ -107,6 +109,30 @@ class LocalRulesTest(unittest.TestCase):
         final = {f["locations"][0]["path"]: f for f in self.load("findings.json")["findings"]}
         self.assertEqual(sorted(final), ["src/invoices.js", "src/orders.js"])
         self.assertEqual((final["src/orders.js"]["severity"], final["src/orders.js"]["confidence"]), ("critical", "confirmed"))
+
+
+    @unittest.skipUnless(SEMGREP, "Semgrep is needed to run rules")
+    def test_a_rule_that_passes_its_test_but_misses_its_bug_is_called_out(self):
+        self.write("src/orders.js", "function a(id) {\n  return Order.findById(id);\n}\n")
+        found, missed = "0123456789abcdef", "fedcba9876543210"
+        self.rule(found)
+        self.write(".security-audit/rules/%s.yml" % missed, RULE % (missed, "Order.destroy(...)"))
+        self.write(".security-audit/rules/%s.js" % missed,
+                   "// ruleid: %s\nOrder.destroy(id);\n// ok: %s\nOrder.keep(id);\n" % (missed, missed))
+        self.write(".security-audit/rules/a-slug.yml", RULE % ("a-slug", "Order.purge(...)"))
+        self.write(".security-audit/rules/a-slug.js", "// ruleid: a-slug\nOrder.purge(1);\n// ok: a-slug\nx();\n")
+        self.write(".security-audit/rules/unreadable.yml", "rules:\n  - id: unreadable\n   languages: [javascript\n")
+        self.write(".security-audit/rules/unreadable.js", "// ruleid: unreadable\nx();\n// ok: unreadable\ny();\n")
+        self.run_script("recon.py")
+        bug = {"locations": [{"path": "src/orders.js", "start_line": 2}]}
+        self.write(".security-audit/findings.json", json.dumps(
+            {"findings": [dict(bug, fingerprint=found), dict(bug, fingerprint=missed)]}))
+        out = self.run_script("scan.py", "--only", "local-rules")
+        self.assertIn("rule %s does not match its own finding at src/orders.js:2" % missed, out)
+        self.assertNotIn("rule %s does not match" % found, out)
+        self.assertIn("match nothing in the project, not even the bug they were written for: a-slug", out)
+        self.assertRegex(out, r"unreadable.{0,40}fails its own test: .*line 3")
+        self.assertNotIn("Traceback", out)
 
 
 if __name__ == "__main__":

@@ -153,6 +153,28 @@ OSV_ECOSYSTEM = {"npm": "npm", "PyPI": "pypi", "RubyGems": "rubygems", "Packagis
                  "crates.io": "crates.io", "Go": "go"}
 
 
+def entries(apath):
+    """(ecosystem, [(name, version, dev)]) for one lockfile. Raises ValueError and co. when unreadable."""
+    base = os.path.basename(apath)
+    eco, parse = LOCKFILES.get(base) or ("pypi", _requirements)
+    # JSON lockfiles often pass read_text's 1 MB default, and cut-off JSON is unreadable
+    limit = 30_000_000 if parse in (_npm_lock, _pipfile_lock, _composer_lock) else 1_000_000
+    return eco, parse(read_text(apath, limit))
+
+
+def dev_only(apath, name):
+    """True when the lockfile lists the package, and only as a development dependency."""
+    if os.path.basename(apath) not in LOCKFILES:
+        return False
+    try:
+        eco, items = entries(apath)
+        want = purl(eco, name, "0")
+        flags = [dev for n, _, dev in items if n and purl(eco, n, "0") == want]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(flags) and all(flags)
+
+
 def lockfiles(project, excludes=None):
     patterns = DIR_EXCLUDES + [p for p in (excludes or []) if p.endswith("/**")]
     for root, dirs, files in os.walk(project):
@@ -169,10 +191,8 @@ def components(project, excludes=None):
     """{bom-ref: component}, plus files that could not be parsed."""
     comps, errors = {}, []
     for rpath, apath in lockfiles(project, excludes):
-        base = os.path.basename(rpath)
-        eco, parse = LOCKFILES.get(base) or ("pypi", _requirements)
         try:
-            items = parse(read_text(apath))
+            eco, items = entries(apath)
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             errors.append("%s: %s" % (rpath, e))
             continue

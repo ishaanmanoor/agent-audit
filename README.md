@@ -35,9 +35,13 @@ Optional scanners. The audit uses whichever are installed and lists the rest in 
 | CodeQL (optional) | cross-file data flow (injection, path traversal) for JS/TS, Python, Ruby; compiled languages only with `scan.py --codeql-build LANG=CMD` | `gh extension install github/gh-codeql`, or the CodeQL bundle from https://github.com/github/codeql-action/releases |
 | gh | filing GitHub issues | https://cli.github.com, then `gh auth login` |
 
+When a lockfile marks a vulnerable package as development-only (npm, Pipenv, Composer, older Poetry), osv-scanner
+findings say so and rank one level below the advisory's severity, which stays in the title.
+
 ## Run it
 
-Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md.
+Pick your agent. Each adapter tells the agent where the toolkit lives and to follow AUDIT.md. Ask for a `quick`,
+`standard` (default) or `deep` review, or set `depth` in `audit.config.yml`; the report says which one ran.
 
 ### Claude Code
 
@@ -193,6 +197,9 @@ python scripts/probe.py <project> --mcp staging --path /mcp --send   # MCP endpo
 python packs/supabase/checks/rls_probe.py <project> --send           # Supabase tables as anon and test users
 ```
 
+With two or more test accounts, a plan item with an `owner` reads that account's record as every other account and
+anonymously, and reports replies that match.
+
 The scripts only contact hosts in `live.targets`, never follow redirects, send only
 `GET`/`HEAD`/`OPTIONS` (plus MCP list calls, Supabase sign-in, and parallel copies of a write you list in
 `live.race_routes`, on staging only), apply the rate limit and
@@ -218,6 +225,7 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [oauth-oidc](packs/oauth-oidc/PACK.md) | an OAuth/OIDC client library (openid-client, passport strategies, next-auth, authlib, allauth, omniauth, ...) | redirect URIs, state/nonce/PKCE, token signature, issuer and audience checks, email-based account linking, scopes |
 | [browser](packs/browser/PACK.md) | a frontend framework (React, Vue, Svelte, Angular, ...) or `index.html` | DOM XSS sinks and sanitization, `postMessage` origin checks, tokens in web storage, `javascript:` URLs |
 | [infrastructure](packs/infrastructure/PACK.md) | Dockerfile, Compose, Kubernetes manifests, Terraform `.tf` files | container privileges, host access, public exposure, IAM scope, plaintext secrets, retention |
+| [go-web](packs/go-web/PACK.md) | `go.mod`, or a Go router or `net/http` import | missing middleware and owner checks, SQL and file paths built from input, `text/template` in responses, TLS verification off, unpinned JWT algorithms |
 | [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners, coding agents on untrusted events |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
 | [llm-app](packs/llm-app/PACK.md) | Anthropic, OpenAI, Google GenAI, LangChain, LlamaIndex, Vercel AI SDK or LiteLLM packages | model output in code, SQL, HTML and redirects, tool permissions, prompt injection impact, shared caches, client-side keys, spend limits |
