@@ -32,6 +32,33 @@ The installer:
 
 If you move the toolkit folder, re-run the installer.
 
+## Smoke audit for Kimi Code and Cursor
+
+`tests/run_e2e.py` runs Claude Code, Codex and Gemini headless. It does not drive Kimi Code or Cursor, so check
+those by hand. You need Python 3.9+, git, the agent installed and signed in, and a clone of this repo; the scanners
+are optional.
+
+From the toolkit folder (in PowerShell, use `Copy-Item -Recurse` and a folder under `$env:TEMP`):
+
+```sh
+cp -r tests/fixtures/node-web-app /tmp/smoke                 # a copy, so the answer key is not beside it
+git -C /tmp/smoke init -q
+git -C /tmp/smoke add -A
+git -C /tmp/smoke commit -qm fixture
+python scripts/install.py --agent kimi --project /tmp/smoke  # or cursor
+```
+
+Open `/tmp/smoke` in the agent and start the audit (`/skill:agent-audit` in Kimi Code, `/audit` in Cursor). Don't
+mention the fixture or `tests/`. When it has written its report, score it from the toolkit folder:
+
+```sh
+python tests/eval_fixture.py /tmp/smoke/.security-audit/findings.json tests/expected/node-web-app.json
+```
+
+Record the agent and its version, the date, the OS, the score, the scanners that were missing and anything you had
+to do by hand. A run that read `tests/expected/` does not count. An agent that is not installed, cannot sign in or
+did not finish is recorded as **not run**, never as a pass. Delete `/tmp/smoke` afterwards.
+
 ## Notes per agent
 
 - **Codex:** `codex exec` runs in a read-only sandbox by default. The audit needs
