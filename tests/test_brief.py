@@ -88,7 +88,35 @@ class CommandTest(unittest.TestCase):
         self.assertIn("routes_extra.js:1 ", first_entry)
         for text in (scan, out, run("brief.py", p, "--area", "secrets")[1]):
             self.assertNotIn(KEY, text)
-        self.assertNotIn("Entry points", run("brief.py", p, "--area", "secrets")[1])
+        self.assertIn("none listed: secrets is reviewed by file", run("brief.py", p, "--area", "secrets")[1])
+
+    def test_each_area_orders_the_node_routes_its_own_way(self):
+        p = self.project("node-web-app")
+        with open(os.path.join(p, "pages_extra.js"), "w", encoding="utf-8") as fh:
+            fh.write("app.get('/terms', h)\napp.get('/privacy', h)\napp.post('/about', h)\napp.post('/login', h)\n")
+        self.assertEqual(run("recon.py", p)[0], 0)
+        os.makedirs(os.path.join(p, ".security-audit"), exist_ok=True)
+        with open(os.path.join(p, ".security-audit", "findings.json"), "w", encoding="utf-8") as fh:
+            json.dump({"findings": []}, fh)
+        with open(os.path.join(p, ".security-audit", "recon.json"), encoding="utf-8") as fh:
+            total = json.load(fh)["entries_total"]
+
+        def listed(area, limit):
+            out = run("brief.py", p, "--area", area, "--limit", str(limit))[1]
+            rows = [line.split("\u00ab")[1].rstrip("\u00bb") for line in out.splitlines() if line.startswith("  route")]
+            return out, rows
+
+        _, auth = listed("auth", 100)
+        _, access = listed("access-control", 100)
+        self.assertEqual(auth[0], "POST /login")
+        self.assertEqual(set(access[:3]), {"POST /users/:id/role", "PUT /:id", "DELETE /:id"})
+        self.assertNotEqual(auth, access)
+        out, rows = listed("auth", 5)
+        static = [line for line in out.splitlines() if "Static pages (2)" in line]
+        self.assertIn("/terms, /privacy", static[0])
+        self.assertIn("POST /about", auth)  # takes input, so it is an ordinary entry
+        left = int(out.split("Left out: ")[1].split()[0])
+        self.assertEqual(len(rows) + 2 + left, total)
 
 
 if __name__ == "__main__":

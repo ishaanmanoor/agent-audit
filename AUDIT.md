@@ -139,8 +139,10 @@ python3 AGENT_AUDIT_ROOT/scripts/brief.py <project> --area access-control
 ```
 
 Areas: `auth`, `access-control`, `data-exposure`, `secrets`, `dependencies`, `injection`, `abuse`,
-`config`. Never open `raw/`: it is long and can hold unredacted scanner output. Read `findings.json`
-only for the entry you are working on, by searching for its fingerprint or rule id.
+`config`. Entry points come in a different order for each area, guessed from names and methods, so
+read the ones it left out too before you mark an area covered. Never open `raw/`: it is long and can
+hold unredacted scanner output. Read `findings.json` only for the entry you are working on, by
+searching for its fingerprint or rule id.
 
 ## Phase 3: Agent review
 
