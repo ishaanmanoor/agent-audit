@@ -41,6 +41,8 @@ DEP_SIGNALS = {
     "@sveltejs/kit": ("framework", "SvelteKit"), "nuxt": ("framework", "Nuxt"),
     "flask": ("framework", "Flask"), "django": ("framework", "Django"), "fastapi": ("framework", "FastAPI"),
     "rails": ("framework", "Rails"), "laravel/framework": ("framework", "Laravel"),
+    "github.com/gin-gonic/gin": ("framework", "Gin"), "github.com/labstack/echo/v4": ("framework", "Echo"),
+    "github.com/go-chi/chi/v5": ("framework", "chi"), "github.com/gofiber/fiber/v2": ("framework", "Fiber"),
     "@supabase/supabase-js": ("database", "Supabase"), "@supabase/ssr": ("database", "Supabase"),
     "supabase": ("database", "Supabase"), "pg": ("database", "Postgres"), "postgres": ("database", "Postgres"),
     "psycopg2": ("database", "Postgres"), "psycopg": ("database", "Postgres"), "mysql2": ("database", "MySQL"),
