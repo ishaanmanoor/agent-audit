@@ -1,6 +1,9 @@
 import copy
+import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -148,6 +151,61 @@ class TriageTest(unittest.TestCase):
         final, _ = self.run_triage(items)
         self.assertEqual([x["locations"][0]["path"] for x in final], ["b.js", "d.js", "c.js", "a.js"])
         self.assertEqual(final[0]["id"], "AA-001")
+
+
+class UnmatchedVerdictTest(unittest.TestCase):
+    """A typo in a fingerprint must not pass for a verdict that was applied."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project, self.od = tmp.name, os.path.join(tmp.name, ".security-audit")
+        self.write("candidates/agent.json", [f(), f(rule="core.auth.session", area="auth", path="src/auth.js")])
+        self.assertEqual(self.triage().returncode, 0)
+        with open(os.path.join(self.od, "findings.json"), encoding="utf-8") as fh:
+            self.a, self.b = [x["fingerprint"] for x in json.load(fh)["findings"]]
+
+    def write(self, name, data):
+        path = os.path.join(self.od, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    def triage(self, *args):
+        return subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "triage.py"), self.project] + list(args),
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+    def check(self, verdict, *expected):
+        self.write("verdicts.json", [verdict])
+        r = self.triage()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for text in expected:
+            self.assertIn(text, r.stderr)
+        self.assertEqual("VERDICT IGNORED" in r.stderr, bool(expected), r.stderr)
+        self.assertEqual(self.triage("--strict").returncode, 1 if expected else 0)
+
+    def test_unknown_of(self):
+        self.check({"fingerprint": self.a, "verdict": "duplicate", "of": "0000000000000000"},
+                   "verdicts.json[0]", "`of`", "0000000000000000")
+
+    def test_missing_of(self):
+        self.check({"fingerprint": self.a, "verdict": "duplicate"}, "no `of`")
+
+    def test_unknown_fingerprint(self):
+        self.check({"fingerprint": "ffffffffffffffff", "verdict": "false-positive"}, "`fingerprint`", "ffffffffffffffff")
+
+    def test_valid_verdicts_are_quiet(self):
+        self.check({"fingerprint": self.a, "verdict": "duplicate", "of": self.b})
+
+    def test_verdict_for_a_finding_that_is_gone_is_quiet(self):
+        self.write("candidates/agent.json", [f()])
+        for _ in range(2):  # still known after findings.json was rewritten without it
+            self.check({"fingerprint": self.b, "verdict": "confirmed"})
+            self.check({"fingerprint": self.a, "verdict": "confirmed"})
+
+    def test_fix_check_of_a_previous_finding_is_quiet(self):
+        self.write("previous/findings.json", {"findings": [{"fingerprint": "abcdabcdabcdabcd"}]})
+        self.check({"fingerprint": "abcdabcdabcdabcd", "verdict": "fixed"})
 
 
 if __name__ == "__main__":
