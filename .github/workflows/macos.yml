@@ -1,0 +1,31 @@
+# macOS runners are scarce and a job that never gets one fails the whole run, so macOS stays out of `test`.
+# A real test failure still fails this workflow.
+name: macos
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 7 * * 1"  # Mondays
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/macos.yml"]
+
+concurrency:  # a newer commit replaces a run still waiting for a runner
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
