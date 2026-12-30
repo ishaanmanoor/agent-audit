@@ -1,6 +1,10 @@
 # agent-audit config. Copy to audit.config.yml in the project you audit.
 # Everything is optional. With no config the audit is static only.
 
+# How far the review goes: quick, standard (the default) or deep. AUDIT.md "Depth" says what each
+# one does. Asking for a depth in the chat wins over this.
+depth: standard
+
 # Paths the audit skips (glob, relative to project root).
 exclude:
   - node_modules/**

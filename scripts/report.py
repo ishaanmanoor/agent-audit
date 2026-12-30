@@ -160,6 +160,16 @@ def standards_section(fs):
     return out
 
 
+DEPTH_NOTES = {
+    "quick": "**Quick review, not a full audit.** Skipped: the variant search, the independent check of high and "
+             "critical findings, and every entry point beyond the top few per area.",
+    "standard": "**Standard review.** Large projects are read in priority order; entry point coverage shows what "
+                "was not reviewed.",
+    "deep": "**Deep review.** Asks for every entry point, the variant search, the independent check of high and "
+            "critical findings, and CodeQL when installed. Entry point coverage and Scanners show what ran.",
+}
+
+
 def render(project, findings_doc, recon, tools, notes, inv=None):
     fs = findings_doc.get("findings", [])
     out = ["# Security report", ""]
@@ -173,6 +183,8 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
                    "were already there are not listed; this is not a clean bill of health for the project."
                    % (esc(d["base_ref"]), d["base"][:10], d["files"]))
         out.append("")
+    if (recon or {}).get("depth") in DEPTH_NOTES and not scanner_only(findings_doc):  # no review to grade
+        out += ["> " + DEPTH_NOTES[recon["depth"]], ""]
     if scanner_only(findings_doc):
         out.append("> **Scanner-only run.** No agent review or live testing was supplied, so these results come from "
                    "pattern scanners and dependency checks alone. Logic flaws such as broken access control are "

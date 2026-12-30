@@ -41,6 +41,20 @@ user asked for a narrower scope ("just the API", "only my changes"), restrict ph
 those files and say so in `notes.md`. For "only my changes", a branch or a pull request, use
 the diff review below.
 
+### Depth
+
+The user's request wins over `depth` in `audit.config.yml`; pass what they asked for as
+`recon.py <project> --depth quick`. With neither, the depth is `standard`. Scanners run at every depth.
+
+| Depth | Phase 3 | Skips |
+|---|---|---|
+| `quick` | triage the scanner candidates, then the top 10 entry points `brief.py` lists for `access-control` and `auth` | the rest of the entry points, variant search, the verification pass |
+| `standard` | everything below; on a large project, in the priority order under "Large projects" | only what you record as not covered |
+| `deep` | everything below for every entry point, none left `not-reviewed`; CodeQL if installed | nothing |
+
+The report states the depth. Say which one you used, and that a quick run is not a full audit.
+Mark in `coverage.json` only what you traced, so the rest is counted as not reviewed.
+
 ### Diff review
 
 Run phase 1 as `recon.py <project> --diff` (merge base with the default branch) or
