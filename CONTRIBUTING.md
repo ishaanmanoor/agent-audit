@@ -79,8 +79,10 @@ One-line imperative messages, small logical commits.
    | `chore/` | Tooling, CI, dependencies, refactors nobody sees |
 
 3. Run the full test suite, then open a pull request against `main` and fill in the template. One issue per pull request.
-4. CI has to pass on Linux and Windows. The macOS jobs run too, but don't block a merge, because their runners are
-   scarce. On your first pull request, CI waits until the maintainer has read the change and approved the run.
+4. CI has to pass on Linux and Windows. macOS runners are scarce, so macOS is tested apart from the pull request, by
+   [macos.yml](.github/workflows/macos.yml): weekly, and when started by hand
+   (`gh workflow run macos --ref <branch>`, maintainer only). On your first pull request, CI waits until the
+   maintainer has read the change and approved the run.
 5. The maintainer reviews and merges. The branch is deleted afterwards.
 
 ## AI tools

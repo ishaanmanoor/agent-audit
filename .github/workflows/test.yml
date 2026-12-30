@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    branches: [main]  # PR branches run once, through pull_request; macOS runners are scarce
+    branches: [main]  # PR branches run once, through pull_request
   pull_request:
 
 concurrency:  # a newer commit on a PR replaces its older run; every main commit still finishes
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]  # macOS: macos.yml
         python: ["3.9", "3.13"]
         exclude:  # ubuntu-latest (26.04) has no Python 3.9 build
           - os: ubuntu-latest
@@ -25,7 +25,7 @@ jobs:
             python: "3.9"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -35,7 +35,7 @@ jobs:
   rules:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
