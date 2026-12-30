@@ -270,8 +270,7 @@ def local_rules(project, cfg, raw_dir, changes=None):
         exe = which("semgrep")
         if not exe:
             return {"status": "missing", "install": INSTALL_HINTS.get("semgrep", "")}, []
-        for rule in localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300)[1]):
-            bad[rule] = "fails its own test"
+        bad.update(localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300)[1:]))
         good = [rule for rule in ids if rule not in bad]
         status, found = {"status": "ran", "findings": 0}, []
         if good:
@@ -286,7 +285,34 @@ def local_rules(project, cfg, raw_dir, changes=None):
     if bad:
         notes = "; ".join("%s: %s" % (untrusted(rule), why) for rule, why in sorted(bad.items())[:10])
         status["note"] = "; ".join(filter(None, [status.get("note"), "%d rules not used (%s)" % (len(bad), notes)]))
+    if status["status"] == "ran":
+        status["note"] = "; ".join(filter(None, [status.get("note")] + missed_bugs(project, good, found, changes)))
+        if not status["note"]:
+            del status["note"]
     return status, found
+
+
+def missed_bugs(project, rules, found, changes=None):
+    """Warnings for rules that don't find what they were written for, though their own test passes."""
+    triaged = read_json(os.path.join(out_dir(project), "findings.json"), None) or {}
+    known = {f.get("fingerprint"): f for f in triaged.get("findings") or []}
+    notes, silent = [], []
+    for rule in rules:
+        hits = [f["locations"][0] for f in found if f["rule_id"] == "local." + rule]
+        bug = known.get(rule)
+        if bug:
+            locs = [x for x in bug["locations"] if not changes or x["path"] in changes["files"]]
+            if locs and not any(h["path"] == x["path"] and x.get("start_line", 1) - 3 <= h["end_line"]
+                                and h["start_line"] <= x.get("end_line", x.get("start_line", 1)) + 3
+                                for h in hits for x in locs):
+                notes.append("WARNING: rule %s does not match its own finding at %s:%s" % (
+                    rule, digest.place(locs[0]["path"]), locs[0].get("start_line", "?")))
+        elif not hits and not changes and os.path.isfile(os.path.join(project, ".security-audit", "rules", rule + ".yml")):
+            silent.append(rule)  # a kept rule that matches nothing is doing its job; a new draft is not
+    if silent:
+        notes.append("new rules that match nothing in the project, not even the bug they were written for: %s"
+                     % ", ".join(silent[:10]))
+    return notes
 
 
 # --- gitleaks ---
