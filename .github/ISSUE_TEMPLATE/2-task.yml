@@ -1,0 +1,26 @@
+name: Task
+description: One pull request's worth of work
+labels: [enhancement]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why it's needed and where things are today, in a sentence or two. Name the files.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What to do
+      value: "- "
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Things a reviewer can check. "Works well" isn't one.
+      value: "- [ ] "
+    validations:
+      required: true
