@@ -184,7 +184,7 @@ consider a private repository, a `workflow_dispatch`-only trigger, or deleting t
 Off unless `audit.config.yml` lists a target and you ask for it. Copy
 [audit.config.example.yml](audit.config.example.yml) into your project and add local or
 staging URLs and throwaway test accounts. The agent asks you to confirm the targets, writes a
-plan of read-only requests and shows you a dry run before sending anything.
+plan of read-only requests (and race probes, if you allow any) and shows you a dry run before sending anything.
 
 ```sh
 python scripts/probe.py <project>                 # dry run of .security-audit/live/plan.json
@@ -194,7 +194,8 @@ python packs/supabase/checks/rls_probe.py <project> --send           # Supabase 
 ```
 
 The scripts only contact hosts in `live.targets`, never follow redirects, send only
-`GET`/`HEAD`/`OPTIONS` (plus MCP list calls and Supabase sign-in), apply the rate limit and
+`GET`/`HEAD`/`OPTIONS` (plus MCP list calls, Supabase sign-in, and parallel copies of a write you list in
+`live.race_routes`, on staging only), apply the rate limit and
 request budget, and log every request to `.security-audit/live/requests.json`. A production
 target needs `allow_production: true` and you typing its host name at the console.
 

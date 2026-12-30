@@ -66,6 +66,9 @@ live:
   allow_production: false    # production also needs a typed confirmation at run time
   # Hosts that count as production. A target matching these is refused unless allowed.
   production_hosts: []       # e.g. [example.com, api.example.com]
+  # Race-condition probes: writes that may be sent as parallel copies, matched exactly. They change
+  # data, so list staging routes with test accounts only. Never allowed on production targets.
+  race_routes: []            # e.g. ["POST /api/wallet/transfer"]
 
   # Test accounts for cross-user checks. Use throwaway accounts on staging only.
   # Values can be literal or env:AUDIT_NAME to read an AUDIT_* environment variable.
