@@ -1,0 +1,146 @@
+rules:
+  - id: go-web-sql-string-build
+    message: SQL text is built from request input. Bind values and allowlist identifiers.
+    languages: [go]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-89"]
+      agent_audit: {rule_id: go-web.sql.string-build, area: injection, severity: high, confidence: likely, pack: go-web}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: "($R : *http.Request).FormValue(...)"
+          - pattern: "($R : *http.Request).PostFormValue(...)"
+          - pattern: "($R : *http.Request).PathValue(...)"
+          - pattern: "($R : *http.Request).URL.Query()"
+          - pattern: "($C : *gin.Context).Param(...)"
+          - pattern: "($C : *gin.Context).Query(...)"
+          - pattern: "($C : *gin.Context).PostForm(...)"
+          - pattern: "($C : echo.Context).Param(...)"
+          - pattern: "($C : echo.Context).QueryParam(...)"
+          - pattern: "($C : echo.Context).FormValue(...)"
+          - pattern: "($C : *fiber.Ctx).Params(...)"
+          - pattern: "($C : *fiber.Ctx).Query(...)"
+          - pattern: chi.URLParam(...)
+          - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.Itoa(...)
+          - pattern: strconv.FormatInt(...)
+          - pattern: strconv.FormatUint(...)
+      # the number parsed from input can't carry SQL or a path
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $N, $ERR := strconv.Atoi(...)
+              - pattern: $N, $ERR := strconv.ParseInt(...)
+              - pattern: $N, $ERR = strconv.Atoi(...)
+              - pattern: $N, $ERR = strconv.ParseInt(...)
+          - focus-metavariable: $N
+      # a lookup in a fixed table gives one of the table's own values
+      - patterns:
+          - pattern-inside: |
+              var $TABLE = map[string]string{...}
+              ...
+          - pattern: $TABLE[$KEY]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.Query($SQL, ...)
+              - pattern: $DB.QueryRow($SQL, ...)
+              - pattern: $DB.Exec($SQL, ...)
+              - pattern: $DB.QueryContext($CTX, $SQL, ...)
+              - pattern: $DB.QueryRowContext($CTX, $SQL, ...)
+              - pattern: $DB.ExecContext($CTX, $SQL, ...)
+              - pattern: $DB.Raw($SQL, ...)
+          - focus-metavariable: $SQL
+
+  - id: go-web-path-from-request
+    message: A file path is built from request input. Check filepath.IsLocal or use filepath.Base before joining.
+    languages: [go]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-22"]
+      agent_audit: {rule_id: go-web.files.path-traversal, area: access-control, severity: high, confidence: likely, pack: go-web}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: "($R : *http.Request).FormValue(...)"
+          - pattern: "($R : *http.Request).PostFormValue(...)"
+          - pattern: "($R : *http.Request).PathValue(...)"
+          - pattern: "($R : *http.Request).URL.Query()"
+          - pattern: "($C : *gin.Context).Param(...)"
+          - pattern: "($C : *gin.Context).Query(...)"
+          - pattern: "($C : *gin.Context).PostForm(...)"
+          - pattern: "($C : echo.Context).Param(...)"
+          - pattern: "($C : echo.Context).QueryParam(...)"
+          - pattern: "($C : echo.Context).FormValue(...)"
+          - pattern: "($C : *fiber.Ctx).Params(...)"
+          - pattern: "($C : *fiber.Ctx).Query(...)"
+          - pattern: chi.URLParam(...)
+          - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern: filepath.Base(...)
+      - patterns:
+          - pattern-inside: |
+              if !filepath.IsLocal($NAME) {
+                ...
+                return
+              }
+              ...
+          - pattern: $NAME
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Open($PATH)
+              - pattern: os.OpenFile($PATH, ...)
+              - pattern: os.ReadFile($PATH)
+              - pattern: os.Create($PATH)
+              - pattern: os.WriteFile($PATH, ...)
+              - pattern: os.Remove($PATH)
+              - pattern: http.ServeFile($W, $R, $PATH)
+          - focus-metavariable: $PATH
+
+  - id: go-web-text-template-response
+    message: text/template writes to an HTTP response without escaping HTML. Use html/template.
+    languages: [go]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-79"]
+      agent_audit: {rule_id: go-web.template.text-for-html, area: injection, severity: medium, confidence: likely, pack: go-web}
+    patterns:
+      - pattern-inside: |
+          import "text/template"
+          ...
+      - pattern-inside: |
+          func $F(..., $W http.ResponseWriter, ...) { ... }
+      - pattern-either:
+          - pattern: $T.Execute($W, $DATA)
+          - pattern: $T.ExecuteTemplate($W, $NAME, $DATA)
+
+  - id: go-web-tls-skip-verify
+    message: TLS certificate verification is turned off.
+    languages: [go]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-295"]
+      agent_audit: {rule_id: go-web.tls.skip-verify, area: config, severity: high, confidence: likely, pack: go-web}
+    pattern-either:
+      - pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+      - pattern: $CONFIG.InsecureSkipVerify = true
+
+  - id: go-web-jwt-any-algorithm
+    message: The JWT key function returns a key for any algorithm and no valid methods are set.
+    languages: [go]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-347"]
+      agent_audit: {rule_id: go-web.auth.jwt-algorithm, area: auth, severity: high, confidence: likely, pack: go-web}
+    pattern-either:
+      - pattern: |
+          jwt.Parse($RAW, func($TOKEN *jwt.Token) ($TYPE, error) { return $KEY, nil })
+      - pattern: |
+          jwt.ParseWithClaims($RAW, $CLAIMS, func($TOKEN *jwt.Token) ($TYPE, error) { return $KEY, nil })

@@ -1,0 +1,21 @@
+{
+  "fixture": "go-web-app",
+  "packs": ["core", "go-web"],
+  "must_find": [
+    {"id": "sql-search", "path": "notes.go", "lines": [8, 18], "area": ["injection"], "min_severity": "high"},
+    {"id": "path-raw-file", "path": "files.go", "lines": [10, 13], "area": ["access-control", "injection"], "min_severity": "high"},
+    {"id": "greet-unescaped", "path": "greet.go", "lines": [8, 13], "area": ["injection"], "min_severity": "medium"},
+    {"id": "billing-tls-unchecked", "path": "upstream.go", "lines": [8, 10], "area": ["config"], "min_severity": "medium"},
+    {"id": "jwt-method-unchecked", "path": "auth.go", "lines": [24, 29], "area": ["auth"], "min_severity": "medium", "max_severity": "critical"},
+    {"id": "purge-without-auth", "path": "main.go", "lines": [23, 23], "area": ["access-control", "auth"], "min_severity": "high", "also": [{"path": "util.go", "lines": [26, 32]}], "semgrep": false},
+    {"id": "note-read-without-owner", "path": "read.go", "lines": [8, 16], "area": ["access-control"], "min_severity": "high", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "sorted-by-fixed-column", "path": "notes.go", "lines": [22, 34]},
+    {"id": "delete-scoped-to-owner", "path": "notes.go", "lines": [36, 43]},
+    {"id": "cover-base-name", "path": "covers.go", "lines": [8, 11]},
+    {"id": "welcome-escaped", "path": "welcome.go", "lines": [8, 13]},
+    {"id": "internal-client-own-roots", "path": "internal.go", "lines": [9, 13]},
+    {"id": "invite-method-checked", "path": "invite.go", "lines": [9, 16]}
+  ]
+}
