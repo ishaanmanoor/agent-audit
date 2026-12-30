@@ -32,6 +32,7 @@ IMPORT_SIGNALS = [
     (re.compile(r"^\s*(import|from)\s+sqlite3\b", re.M), ("database", "SQLite")),
     (re.compile(r"require\(['\"]node:sqlite['\"]\)|from ['\"]node:sqlite['\"]"), ("database", "SQLite")),
     (re.compile(r"\bTURSO_(?:DATABASE_)?(?:URL|TOKEN|AUTH_TOKEN)\b|\blibsql://"), ("database", "libSQL/Turso")),
+    (re.compile(r"^import\s+org\.springframework\.", re.M), ("framework", "Spring")),
 ]
 
 DEP_SIGNALS = {

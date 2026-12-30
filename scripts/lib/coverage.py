@@ -46,6 +46,28 @@ _GO_ROUTE = re.compile(r"\b\w+\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Get|
                        r"\(\s*\"(/[^\"]*)\"\s*,")
 _GO_HANDLE = re.compile(r"\.(?:HandleFunc|Handle)\(\s*\"(?:([A-Z]+) )?([^\" /]*/[^\"]*)\"")  # net/http, gorilla
 
+_JAVA_ROUTE = re.compile(r"^\s*@(Get|Post|Put|Patch|Delete|Request)Mapping\b(?:\s*\((.*))?")
+_JAVA_PATH = re.compile(r"(?:^|\b(?:value|path)\s*=)\s*(?:(?:\{|\[|arrayOf\()\s*)?\"([^\"]*)\"")
+_JAVA_VERB = re.compile(r"\bRequestMethod\.([A-Z]+)")
+_JAVA_TYPE = re.compile(r"\b(?:class|interface)\s+\w")
+_JAVA_FN = re.compile(r"^[^@(\n]*\b(\w+)\(")
+_JAVA_JOB = re.compile(r"^\s*@(Scheduled|KafkaListener|RabbitListener|JmsListener|SqsListener)\b")
+
+
+def _java_mapping(lines, i):
+    """(verb, path, on_type) of the Spring mapping annotation at lines[i], else None."""
+    m = _JAVA_ROUTE.match(lines[i])
+    if not m:
+        return None
+    args = m.group(2) or ""
+    if m.group(2) is not None and ")" not in args:  # arguments on the next lines
+        args = " ".join([args] + lines[i + 1:i + 6])
+    path = _JAVA_PATH.search(args)
+    verbs = _JAVA_VERB.findall(args) if m.group(1) == "Request" else [m.group(1).upper()]
+    target = next((l for l in lines[i + 1:i + 12] if _JAVA_TYPE.search(l) or l.rstrip().endswith(("{", ";"))), "")
+    on_type = m.group(1) == "Request" and bool(_JAVA_TYPE.search(lines[i] + target))
+    return ",".join(verbs) or "ANY", path.group(1) if path else "", on_type
+
 
 def _route_path(rpath):
     """URL path implied by file-system routing (Next.js, SvelteKit), else None."""
@@ -90,6 +112,8 @@ def discover(rpath, text):
     ext = rpath[rpath.rfind("."):].lower() if "." in rpath else ""
     is_js, is_py, is_sql = ext in _JS_EXTS, ext == ".py", ext == ".sql"
     is_go = ext == ".go" and not rpath.endswith("_test.go")
+    is_java = ext in (".java", ".kt") and not re.search(r"(?:^|/)src/\w*[tT]est/", rpath)
+    prefix = ""  # path of the Spring controller the current method belongs to
     fs_route = _route_path(rpath) if is_js else None
     first = next((l for l in lines if l.strip() and not _comment(l)), "")
     actions_file = is_js and bool(_USE_SERVER.match(first))
@@ -163,6 +187,17 @@ def discover(rpath, text):
             if m:
                 label = "%s %s" % ((m.group(1) or "any").upper(), m.group(2))
                 add(_kind(label), i, label)
+        elif is_java:
+            m = _java_mapping(lines, i)
+            if m and m[2]:
+                prefix = m[1]
+            elif m:
+                label = "%s /%s" % (m[0], "/".join(p.strip("/") for p in (prefix, m[1]) if p.strip("/")))
+                add(_kind(label), i, label)
+            m = _JAVA_JOB.match(line)
+            if m:
+                name = next((d.group(1) for d in map(_JAVA_FN.search, lines[i + 1:i + 6]) if d), "")
+                add("job", i, "%s %s" % (m.group(1), name))
         elif is_sql:
             m = _SQL_FN.search(line)
             if m:
