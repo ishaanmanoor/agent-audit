@@ -419,8 +419,10 @@ An `accepted_risks` entry with `lower_to` keeps the finding at the lower severit
 ### Rules for this project's own bugs
 
 When a confirmed high or critical finding has a recognisable code pattern, you may turn it into a
-Semgrep rule that finds its copies and stops it coming back. Write two files, named after the
-finding's fingerprint or a short slug (lowercase letters, digits and dashes):
+Semgrep rule that finds its copies and stops it coming back. Skip this step for bugs without a clear
+code pattern, such as a missing check with no fixed shape, a race or a business-logic flaw. Write two
+files, named after the finding's fingerprint (so the scan can check the rule finds it) or a short slug
+(lowercase letters, digits and dashes):
 
 - `.security-audit/rules/<id>.yml`: one rule whose `id` is `<id>`. Add
   `metadata: {agent_audit: {area: <the finding's area>}}` so its hits merge with the finding.
@@ -432,8 +434,10 @@ python3 AGENT_AUDIT_ROOT/scripts/scan.py <project> --only local-rules
 python3 AGENT_AUDIT_ROOT/scripts/triage.py <project>
 ```
 
-A rule that fails its own test is reported and not used: fix it or delete it. New hits are
-`suspected` variants; review each like any other candidate. If the rule is worth keeping, tell the
+A rule that fails its own test is reported, with the line or parse error, and not used: fix it or
+delete it. A warning that a rule does not match its own finding means the pattern is wrong even though
+its test passes. New hits are `suspected` variants; review each like any other candidate. If the rule
+is worth keeping, tell the
 user how to add it (README, "Project rules"); don't copy it into the project yourself.
 
 ### Fix review
