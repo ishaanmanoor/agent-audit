@@ -224,6 +224,10 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
         }
         if cwes:
             f["cwe"] = cwes
+        if not ours:
+            # registry rules hide the code from logged-out users, so read it from the file
+            src = read_text(os.path.join(project, r.get("path", ""))).splitlines()
+            tune_registry(f, rule, "\n".join(src[f["locations"][0]["start_line"] - 1:f["locations"][0]["end_line"]]))
         if baseline:
             f["introduced_by_change"] = True  # semgrep saw it in no base version
         findings.append(f)
@@ -234,6 +238,26 @@ def semgrep(project, packs, cfg, raw_dir, offline, changes=None):
     if errs:
         status["note"] = "; ".join(filter(None, [status.get("note"), "%d rule/parse errors (see raw/semgrep.json)" % len(errs)]))
     return status, findings
+
+
+FIRST_PARTY_ACTION = re.compile(r"\buses:\s*[\"']?(?:actions|github)/", re.I)
+LINK_REL = re.compile(r"<link\b[^>]*?\brel\s*=\s*[\"']?([\w -]+)", re.I)
+LOADED_RELS = {"stylesheet", "preload", "modulepreload"}  # the only rels where integrity does anything
+
+
+def tune_registry(f, rule, code):
+    """Adjust a registry hit whose code shows it is harmless, or that a pack script reports too.
+
+    Lowered hits are dropped by triage as "suspected low", so they stay listed with a reason."""
+    if "mutable-action-tag" in rule:
+        if FIRST_PARTY_ACTION.search(code):
+            f.update(severity="low", confidence="suspected")
+        else:
+            f["area"] = "dependencies"  # as workflow_audit.py files it, so triage merges the two
+    elif rule.endswith("missing-integrity"):
+        rel = LINK_REL.search(code)
+        if rel and not LOADED_RELS & set(rel.group(1).lower().split()):
+            f.update(severity="low", confidence="suspected")
 
 
 # --- gitleaks ---
