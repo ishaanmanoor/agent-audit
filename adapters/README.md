@@ -1,7 +1,7 @@
 # Adapters
 
 Adapters hold no audit logic. Each one tells an agent where the toolkit is and to follow
-[AUDIT.md](../AUDIT.md). `scripts/install.py` fills in `{{AGENT_AUDIT_ROOT}}` with the
+[AUDIT.md](../AUDIT.md), which names the file in [audit/](../audit) for each phase. `scripts/install.py` fills in `{{AGENT_AUDIT_ROOT}}` with the
 absolute path of your clone.
 
 | Agent | What gets installed | How to start |
