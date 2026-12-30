@@ -335,6 +335,20 @@ the user asked for live testing in this session. Every request goes through
    `rule_id` and `location` as the finding the probe tests, so triage merges them. Add an
    `expect: "allowed"` baseline (account A reading its own record) next to each cross-user
    probe, so a broken token isn't mistaken for a pass.
+   **Cross-user reads.** To check whether one account's record is served to others, name its owner
+   instead of `as` and `expect`. The script sends one `GET` as the owner, then as every other account
+   in `live.accounts` and as nobody, and compares the replies:
+
+   ```json
+   {"id": "C1", "target": "staging", "path": "/api/notes/<id owned by alice>", "owner": "alice",
+    "location": {"path": "src/routes/notes.js", "start_line": 17, "symbol": "GET /notes/:id"}}
+   ```
+
+   Take the routes from the entry point inventory, and only list records that should be private to the
+   owner. A reply that is at least 90% the same (`similarity` changes the threshold) becomes a `likely`
+   finding. Read the code and the reply before you confirm it, since a shared page looks the same to
+   everyone. The second account must not be allowed to see the record (not an admin, not a teammate).
+
 3. **Dry run:** `python3 AGENT_AUDIT_ROOT/scripts/probe.py <project>` prints what would be sent.
    Show it to the user.
 4. **Send** with `--send` once they agree. For MCP servers over HTTP:
