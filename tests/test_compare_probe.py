@@ -10,14 +10,37 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from lib.live import LiveClient, Refused  # noqa: E402
 import probe  # noqa: E402
 
 
 class Notes(BaseHTTPRequestHandler):
-    seen = []
+    seen, gone = [], set()
 
     def log_message(self, *a):
         pass
+
+    def do_DELETE(self):
+        who = (self.headers.get("Authorization") or "").replace("Bearer tok-", "")
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        Notes.seen.append((self.path, who))
+        route, body = self.path.split("/")[1], {"deleted": 1, "id": 1}
+        if route == "polite" and who != "alice":  # says no with a 200
+            status, body = 200, {"error": "not yours"}
+        elif route == "flaky" and who != "alice":
+            status = 500
+        elif self.path in Notes.gone or route == "never":
+            status = 404
+        elif route == "open" or route == "loose" and who or who == "alice":
+            status = 200
+            Notes.gone.add(self.path)
+        else:
+            status = 403
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_GET(self):
         who = (self.headers.get("Authorization") or "").replace("Bearer tok-", "")
@@ -44,7 +67,7 @@ class Notes(BaseHTTPRequestHandler):
 
 class CompareTest(unittest.TestCase):
     def setUp(self):
-        Notes.seen = []
+        Notes.seen, Notes.gone = [], set()
         server = ThreadingHTTPServer(("127.0.0.1", 0), Notes)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -75,9 +98,35 @@ class CompareTest(unittest.TestCase):
         for path in ("/empty", "/nothing"):
             self.assertEqual(self.probe(path), ("baseline-failed", []), path)
 
-    def test_writes_are_never_replayed(self):
-        self.probe("/strict/1", method="DELETE")
-        self.assertEqual(len(Notes.seen), 3)  # the server only answers GET, so each of the three was one
+    def test_only_writes_that_work_for_others_are_reported(self):
+        live = self.cfg["live"]
+        live["write_routes"] = ["DELETE /%s/1" % r for r in ("open", "loose", "strict", "polite", "flaky", "never")]
+        for route, rule in (("open", "core.authz.missing-auth"), ("loose", "core.authz.idor")):
+            result, findings = self.probe("/%s/1" % route, method="DELETE")  # the owner's own delete then finds nothing
+            self.assertEqual((result, findings[0]["rule_id"], findings[0]["confidence"]), ("vulnerable", rule, "likely"))
+        self.assertIn("DELETE /loose/1 as bob returned 2xx; then as alice: HTTP 404", findings[0]["reproduction"])
+        self.assertEqual(Notes.seen[-3:], [("/loose/1", ""), ("/loose/1", "bob"), ("/loose/1", "alice")])
+        for route, result in (("strict", "protected"), ("polite", "inconclusive"), ("flaky", "inconclusive"),
+                              ("never", "baseline-failed")):
+            self.assertEqual(self.probe("/%s/1" % route, method="delete"), (result, []), route)
+
+    def test_no_write_is_sent_outside_the_safeguards(self):
+        live = self.cfg["live"]
+        self.assertEqual(self.probe("/open/1", method="DELETE"), ("refused", []))
+        live["race_routes"] = ["DELETE /open/1"]  # agreeing to one kind of write is not agreeing to the other
+        self.assertEqual(self.probe("/open/1", method="DELETE"), ("refused", []))
+        live["write_routes"] = ["DELETE /open/1", "TRACE /open/1"]
+        self.assertEqual(self.probe("/open/2", method="DELETE"), ("refused", []))
+        self.assertEqual(self.probe("/open/1", method="TRACE"), ("refused", []))
+        # someone at the console says yes, and it is still refused
+        client = LiveClient(self.project, {"live": dict(live, production_hosts=["127.0.0.1"], allow_production=True)},
+                            confirm=lambda host: True)
+        with self.assertRaisesRegex(Refused, "staging only"):
+            client.write("local", "DELETE", "/open/1")
+        for more in ({"max_requests": 2}, {"accounts": live["accounts"][:1]}, {"accounts": live["accounts"] + [{"name": "carol"}]}):
+            self.cfg = {"live": dict(live, **more)}
+            self.assertEqual(self.probe("/open/1", method="DELETE"), ("refused", []), more)
+        self.assertEqual(Notes.seen, [])
 
     def test_one_account_is_not_enough(self):
         self.cfg["live"]["accounts"] = self.cfg["live"]["accounts"][:1]

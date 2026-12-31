@@ -49,6 +49,22 @@ the user asked for live testing in this session. Every request goes through
    `probe.py <project> --mcp <target> --path /mcp --send`. For Supabase:
    `python3 AGENT_AUDIT_ROOT/packs/supabase/checks/rls_probe.py <project> --send`.
 
+**Cross-user writes (optional, changes data).** To test whether other accounts can change one account's record
+on staging, give an `owner` item a `method` (`POST`, `PUT`, `PATCH`, `DELETE`) and, if needed, a `body`. It is
+sent signed out, then as every other account, then as the owner.
+
+```json
+{"id": "W1", "target": "staging", "method": "DELETE", "path": "/api/notes/<id owned by alice>", "owner": "alice",
+ "location": {"path": "src/routes/notes.js", "start_line": 31, "symbol": "DELETE /notes/:id"}}
+```
+
+- The owner must list the exact `"DELETE /api/notes/7"` in `live.write_routes` themselves; never add it for
+  them. Ask again before sending: show the body and say that it changes or deletes test data.
+- Use a throwaway record that only its owner may change. A route that acts on the caller's own data
+  (`PATCH /me`, `POST /notes`) works for everyone and proves nothing.
+- A 2xx for someone else that looks like the owner's reply makes the finding `likely`. Check the effect with a `GET`
+  before you mark it `confirmed`. If the owner's request then fails, the earlier one may already have taken effect.
+
 **Race conditions (optional, changes data).** To test a suspected `core.abuse.non-atomic-state-change`
 on staging, add an item with `copies` (2 to 10): that many identical requests are sent at once.
 
@@ -70,8 +86,8 @@ on staging, add an item with `copies` (2 to 10): that many identical requests ar
 What the scripts enforce, so you don't have to:
 - Only hosts listed in `live.targets`; paths can't change the host; redirects are not followed.
 - Read-only methods (`GET`, `HEAD`, `OPTIONS`). The only POSTs are MCP list calls, Supabase password
-  sign-in and the parallel copies above, which need a route listed in `live.race_routes` and are
-  refused on anything that looks like production.
+  sign-in and the writes above, which need a route listed in `live.write_routes` or `live.race_routes`
+  and are refused on anything that looks like production.
 - Rate limit and total request budget from the config. Parallel copies go out together, ignoring the
   rate limit, and each counts against the budget.
 - A target that looks like production (listed in `production_hosts`, or `prod`/`production`

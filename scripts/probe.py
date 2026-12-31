@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import configure_stdout, eprint, load_config, out_dir, read_json, write_json  # noqa: E402
 from lib import specs  # noqa: E402
 from lib.findings import redact, untrusted  # noqa: E402
-from lib.live import LiveClient, Refused, env_names, evidence, is_production, resolve_env  # noqa: E402
+from lib.live import READ_METHODS, LiveClient, Refused, env_names, evidence, is_production, resolve_env  # noqa: E402
 
 DENIED = {401, 403, 404}
 SIMILAR = 0.9  # share of lines that must match for two replies to count as the same object
@@ -157,6 +157,53 @@ def compare_probe(client, cfg, item):
     return result, finding
 
 
+def replay_probe(client, cfg, item):
+    """One "owner" item with a write: send it as nobody and as every other account, then as the owner.
+
+    The owner goes last: a delete that works once would make everyone after them look refused."""
+    owner, method, path = item["owner"], method_of(item), item["path"]
+    names = [a.get("name") for a in (cfg.get("live") or {}).get("accounts") or [] if a.get("name") != owner]
+    if not names:
+        raise Refused("comparing needs a second account in live.accounts")
+    # everything that can be refused is, before the first write
+    callers = [(name or "anonymous", account_headers(cfg, name)) for name in [None] + names + [owner]]
+    if client.sent + len(callers) > client.budget:
+        raise Refused("request budget of %d is too small for %d more requests (live.max_requests)" % (client.budget, len(callers)))
+    replies = [(who, client.write(item["target"], method, path, headers=headers, body=item.get("body"), purpose=item["id"]))
+               for who, headers in callers]
+    mine = replies.pop()[1]
+    worked = 200 <= mine["status"] < 300
+    result = {"id": item["id"], "method": method, "status": mine["status"], "evidence": evidence(mine, 200), "others": {}}
+    passed = {}
+    for who, resp in replies:
+        result["others"][who] = {"status": resp["status"]}
+        if not 200 <= resp["status"] < 300:
+            continue
+        if worked:  # a 200 can still say no, so it has to look like the owner's
+            ratio = similarity(normalise(mine["body"]), normalise(resp["body"]))
+            result["others"][who]["similarity"] = round(ratio, 2)
+            if ratio < float(item.get("similarity", SIMILAR)):
+                continue
+        passed[who] = resp
+    if not passed:
+        denied = all(r["status"] in DENIED for _, r in replies)
+        result["result"] = "baseline-failed" if not worked else "protected" if denied else "inconclusive"
+        return result, None
+    result["result"] = "vulnerable"
+    open_to_all = "anonymous" in passed
+    finding = live_finding(dict(item, method=method, rule_id=item.get("rule_id") or
+                                ("core.authz.missing-auth" if open_to_all else "core.authz.idor"),
+                                title=item.get("title") or "Another caller can change %s's record" % owner),
+                           next(iter(passed.values())))
+    if finding:
+        # a 2xx is not proof of an effect: a handler can match no row and still answer 200
+        finding.update(confidence="likely",
+                       description=item.get("note") or "A write to one account's record was accepted from another caller.",
+                       reproduction="%s %s as %s returned 2xx; then as %s: HTTP %s" % (
+                           method, path, ", ".join(passed), owner, mine["status"]))
+    return result, finding
+
+
 def draft(entries, live, target):
     """Owner comparisons for every account's `records`. Returns (requests, problems, routes with an id and no record).
 
@@ -234,9 +281,14 @@ def run_plan(project, cfg, plan, send):
             line = "%-6s %-6s %s parallel copies of %s %s as %s, body %s" % (
                 item.get("id"), item.get("target"), item["copies"], method_of(item), item.get("path"),
                 item.get("as") or "anonymous", redact(json.dumps(item.get("body")))[:200])
+        writes = str(item.get("method", "GET")).upper() not in READ_METHODS
         if "owner" in item:
             line = "%-6s %-6s GET     %s as %s, then every other account and anonymous" % (
                 item.get("id"), item.get("target"), item.get("path"), item["owner"])
+            if writes:
+                line = "%-6s %-6s %-7s %s as anonymous and every other account, then %s, body %s" % (
+                    item.get("id"), item.get("target"), method_of(item), item.get("path"), item["owner"],
+                    redact(json.dumps(item.get("body")))[:200])
         if not send:
             print("would send:", line)
             continue
@@ -249,7 +301,7 @@ def run_plan(project, cfg, plan, send):
                     findings.append(f)
                 continue
             if "owner" in item:
-                result, f = compare_probe(client, cfg, item)
+                result, f = (replay_probe if writes else compare_probe)(client, cfg, item)
                 print("%-12s HTTP %s  %s" % (result["result"], result["status"], line))
                 results.append(result)
                 if f:
@@ -356,8 +408,8 @@ def main():
     if not args.send:
         print("\nDry run. Nothing was sent. Show this to the user and rerun with --send once they agree.")
         return
-    if any("statuses" in r for r in results):
-        eprint("Parallel writes may have changed data on the target; check the test accounts.")
+    if any("statuses" in r or "method" in r for r in results):
+        eprint("Writes may have changed data on the target; check the test accounts.")
     name = "mcp" if args.mcp else "plan"
     write_json(os.path.join(out_dir(project, "live"), "results-%s.json" % name), results)
     write_json(os.path.join(out_dir(project, "candidates"), "live-%s.json" % name), findings)
