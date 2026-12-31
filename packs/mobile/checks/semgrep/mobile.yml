@@ -1,0 +1,76 @@
+rules:
+  - id: mobile-plain-token-js
+    message: A credential is kept in AsyncStorage, which is not encrypted. Use the Keychain or Keystore.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-312"]
+      agent_audit: {rule_id: mobile.storage.plain-token, area: data-exposure, severity: medium, confidence: likely, pack: mobile}
+    patterns:
+      - pattern: AsyncStorage.setItem($KEY, ...)
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: (?i).*(?:(?:access|refresh|auth|session|id|bearer|api|push)[_-]?(?:token|key)|["':@/._-]token["']|jwt|passw|secret|credential|private[_-]?key)
+
+  - id: mobile-plain-token-dart
+    message: A credential is kept in SharedPreferences, which is not encrypted. Use flutter_secure_storage.
+    languages: [regex]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-312"]
+      agent_audit: {rule_id: mobile.storage.plain-token, area: data-exposure, severity: medium, confidence: likely, pack: mobile}
+    paths:
+      include: ["*.dart"]
+    pattern-regex: (?i)\.setString\(\s*(?:'|")[\w:@/.-]{0,60}?(?:(?:access|refresh|auth|session|id|bearer|api)[_-]?(?:token|key)|\btoken\b|jwt|passw|secret|credential|private[_-]?key)[\w:@/.-]{0,60}(?:'|")
+
+  - id: mobile-secret-in-bundle
+    message: A value named like a server secret is built into the app, where anyone can read it.
+    languages: [regex]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-522"]
+      agent_audit: {rule_id: mobile.secrets.in-bundle, area: secrets, severity: high, confidence: likely, pack: mobile}
+    paths:
+      include: ["*.js", "*.jsx", "*.ts", "*.tsx", "*.dart"]
+    pattern-either:
+      - pattern-regex: process\.env\.EXPO_PUBLIC_[A-Z0-9_]{0,60}?(?:SERVICE_ROLE|SECRET|PRIVATE|ADMIN|PASSWORD)[A-Z0-9_]{0,60}
+      - pattern-regex: (?:String\.fromEnvironment\(|dotenv\.env\[|dotenv\.get\()\s*(?:'|")[A-Z0-9_]{0,60}?(?:SERVICE_ROLE|SECRET|PRIVATE|ADMIN|PASSWORD)[A-Z0-9_]{0,60}
+
+  - id: mobile-webview-variable-address
+    message: A WebView with a message bridge or injected script loads an address that is not fixed. Check where it comes from.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-749"]
+      agent_audit: {rule_id: mobile.webview.bridge, area: injection, severity: high, confidence: suspected, pack: mobile}
+    patterns:
+      - pattern-either:
+          - pattern: "<WebView ... source={{uri: $URL}} ... onMessage={...} ... />"
+          - pattern: "<WebView ... source={{uri: $URL}} ... injectedJavaScript={...} ... />"
+          - pattern: "<WebView ... source={{uri: $URL}} ... injectedJavaScriptBeforeContentLoaded={...} ... />"
+      - pattern-not: "<WebView ... source={{uri: \"...\"}} ... />"
+
+  - id: mobile-cleartext-allowed
+    message: The app may send traffic without TLS to any host.
+    languages: [regex]
+    severity: WARNING
+    metadata:
+      cwe: ["CWE-319"]
+      agent_audit: {rule_id: mobile.network.cleartext, area: config, severity: medium, confidence: likely, pack: mobile}
+    paths:
+      include: ["AndroidManifest.xml", "network_security_config.xml", "*.plist", "app.json", "app.config.js", "app.config.ts"]
+      exclude: ["**/src/debug/**"]
+    pattern-either:
+      - pattern-regex: android:usesCleartextTraffic\s*=\s*"true"
+      - pattern-regex: <base-config\b[^>]{0,200}\bcleartextTrafficPermitted\s*=\s*"true"
+      - pattern-regex: <key>NSAllowsArbitraryLoads</key>\s*<true\s*/>
+      - pattern-regex: \b(?:NSAllowsArbitraryLoads|usesCleartextTraffic)["']?\s*:\s*true\b
+
+  - id: mobile-oauth-without-pkce
+    message: PKCE is turned off, so another app that takes over the redirect can use the code.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      cwe: ["CWE-287"]
+      agent_audit: {rule_id: mobile.oauth.redirect, area: auth, severity: high, confidence: likely, pack: mobile}
+    pattern: "({..., usePKCE: false, ...})"

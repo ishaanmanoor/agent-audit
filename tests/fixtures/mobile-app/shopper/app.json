@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Shopper",
+    "slug": "shopper",
+    "scheme": "shopper",
+    "ios": {
+      "bundleIdentifier": "com.example.shopper",
+      "infoPlist": {
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true }
+      }
+    }
+  }
+}
