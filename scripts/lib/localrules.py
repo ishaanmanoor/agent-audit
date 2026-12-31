@@ -81,17 +81,17 @@ def failing(dest, ids, run):
     args = ["scan", "--test", "--json", "--metrics=off", "--disable-version-check", "--config"]
     tests = {rule: next(n for n in os.listdir(dest) if os.path.splitext(n)[0] == rule and n != rule + ".yml")
              for rule in ids}
-    checks = _checks(run(args + [".", "."])[0]) if ids else {}
+    checks = (_checks(run(args + [".", "."])[0]) if ids else None) or {}
     broken = {}
-    if checks is None:  # one malformed rule stops the whole batch: test them one by one
-        checks = {}
-        for rule in ids:
-            out, err = run(args + [rule + ".yml", tests[rule]])
-            alone = _checks(out)
-            if alone is None:  # it could not be read at all; keep what Semgrep said, without its traceback
-                said = (out + "\n" + err).split("Traceback")[0].replace(dest + os.sep, "")
-                broken[rule] = untrusted(said, 200) if said.strip() else "Semgrep gave no result"
-            else:
-                checks.update(alone)
+    # one malformed rule can stop the whole batch, and on Windows its parallel tests can lock each other
+    # out of the settings file, which leaves rules out of the result
+    for rule in [r for r in ids if r not in checks]:
+        out, err = run(args + [rule + ".yml", tests[rule]])
+        alone = _checks(out)
+        if alone is None:  # it could not be read at all; keep what Semgrep said, without its traceback
+            said = (out + "\n" + err).split("Traceback")[0].replace(dest + os.sep, "")
+            broken[rule] = untrusted(said, 200) if said.strip() else "Semgrep gave no result"
+        else:
+            checks.update(alone)
     why = {rule: broken.get(rule) or _why(checks.get(rule), tests[rule]) for rule in ids}
     return {rule: "fails its own test: " + reason for rule, reason in why.items() if reason}
