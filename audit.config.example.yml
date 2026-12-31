@@ -5,7 +5,8 @@
 # one does. Asking for a depth in the chat wins over this.
 depth: standard
 
-# Cheaper subagents for reading code, with your session's model as the lead that checks them. The model name is
+# A cheaper model for the subagents that read code, with your session's model as the lead that checks them. It did
+# not lower the total cost in our tests on small and medium projects (NOTES.md). The model name is
 # passed to the agent as it is; adapters/README.md says which agents can use it.
 agents:
   worker_model: inherit        # e.g. haiku; inherit = the session's model

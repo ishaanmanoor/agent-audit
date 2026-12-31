@@ -94,12 +94,14 @@ advisories the base did not have), and triage keeps findings on changed lines or
 introduced by the change. CodeQL and pack scripts still read the whole project; triage filters
 them. The report says it is a diff review, so it is not read as a clean full audit.
 
-## Cheaper workers
+## Worker models
 
 On a large project the agent can split the reading across subagents. Set `agents.worker_model` in `audit.config.yml`
 (for example `haiku`) to run those on a cheaper model, with your session's model as the lead. The lead re-checks every
 high and critical worker finding, and the report says which findings came from a worker and which the lead reviewed.
-How to choose the model differs per agent: see [adapters/README.md](adapters/README.md#worker-models).
+**Don't expect it to save money on a small or medium project.** In two test audits it found the same bugs and cost 13 to 14%
+more, because the lead still checks the workers' findings (see [NOTES.md](NOTES.md)). How to choose the model differs per
+agent: see [adapters/README.md](adapters/README.md#worker-models).
 
 ## GitHub issues
 

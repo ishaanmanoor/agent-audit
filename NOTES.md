@@ -184,7 +184,24 @@ the lead's model.
   workers, and the lead reviewed all nine.
 - Why it saved nothing: the app is ten small files, the lead read all of them before it started the workers, and nine
   verification subagents on the lead's model cost the same either way. `audit/review.md` now tells the lead not to read
-  first. That change has not been measured. A project too large to read in one go is what would show a saving.
+  first.
+
+NodeGoat (`tests/benchmark.py`), after that change, one run each:
+
+| Workers | Required | Decoys | Lead model output | Lead model cache read | Lead model cost | Worker cost | Time |
+|---|---|---|---|---|---|---|---|
+| none | 15/16 | 0/5 | 68.9k | 2.73M | $4.80 | - | 7:16 |
+| three, haiku | 15/16 (scorer says 16) | 0/5 | 67.4k | 4.09M | $5.28 | $0.15 | 10:27 |
+
+- **Still no saving, so workers don't pay for themselves up to this size.** Reading the code is a small part of the
+  bill. The lead still has to check every serious worker finding and judge the rest (94 verdicts against 63), and the
+  verification subagents run on its model either way.
+- The lead read only three files with its file tool before starting the workers, so the new instruction is not the
+  problem.
+- Both runs missed the slow bank routing regex. The scorer credits it to the worker run because a finding about
+  reflected profile fields sits near those lines.
+- Not tried: running the verification subagents on the cheaper model too, which is where most of the subagent cost is.
+  It would make the check of serious findings weaker.
 - One haiku worker wrote a secret out in full although its brief forbids it. Triage now masks candidate files itself.
 
 ## Open items
