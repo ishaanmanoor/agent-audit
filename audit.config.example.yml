@@ -85,11 +85,13 @@ live:
   # Only AUDIT_* names are allowed, so a config committed to a repo cannot read other secrets.
   # token: sent as "Authorization: Bearer <token>". headers: any other auth headers.
   # email/password: used by the Supabase probe to sign in.
+  # records: paths only this account may read; `probe.py --draft staging` turns them into cross-user checks.
   accounts: []
   #  - name: alice
   #    token: env:AUDIT_ALICE_TOKEN
   #    email: env:AUDIT_ALICE_EMAIL
   #    password: env:AUDIT_ALICE_PASSWORD
+  #    records: [/api/notes/7, /api/orders/12]
   #  - name: bob
   #    headers:
   #      Cookie: env:AUDIT_BOB_COOKIE

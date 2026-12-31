@@ -191,6 +191,7 @@ staging URLs and throwaway test accounts. The agent asks you to confirm the targ
 plan of read-only requests and shows you a dry run before sending anything.
 
 ```sh
+python scripts/probe.py <project> --draft staging  # write a plan from the `records` of your test accounts
 python scripts/probe.py <project>                 # dry run of .security-audit/live/plan.json
 python scripts/probe.py <project> --send          # send it
 python scripts/probe.py <project> --mcp staging --path /mcp --send   # MCP endpoint without credentials
@@ -198,7 +199,7 @@ python packs/supabase/checks/rls_probe.py <project> --send           # Supabase 
 ```
 
 With two or more test accounts, a plan item with an `owner` reads that account's record as every other account and
-anonymously, and reports replies that match.
+anonymously, and reports replies that match. `--draft` writes those items for you and names the routes no record covers.
 
 The scripts only contact hosts in `live.targets`, never follow redirects, send only
 `GET`/`HEAD`/`OPTIONS` (plus MCP list calls and Supabase sign-in), apply the rate limit and

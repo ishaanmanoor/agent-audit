@@ -36,8 +36,10 @@ the user asked for live testing in this session. Every request goes through
     "location": {"path": "src/routes/notes.js", "start_line": 17, "symbol": "GET /notes/:id"}}
    ```
 
-   Take the routes from the entry point inventory, and only list records that should be private to the
-   owner. A reply that is at least 90% the same (`similarity` changes the threshold) becomes a `likely`
+   If the user listed `records` for their test accounts in the config, `probe.py <project> --draft <target>`
+   writes these items for you. It also names the routes with an id that no record covers: ask the user for a path
+   for the important ones. It sends nothing and never replaces a plan. Otherwise take the routes from the entry
+   point inventory. Only list records that should be private to the owner. A reply that is at least 90% the same (`similarity` changes the threshold) becomes a `likely`
    finding. Read the code and the reply before you confirm it, since a shared page looks the same to
    everyone. The second account must not be allowed to see the record (not an admin, not a teammate).
 
