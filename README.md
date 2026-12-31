@@ -94,6 +94,13 @@ advisories the base did not have), and triage keeps findings on changed lines or
 introduced by the change. CodeQL and pack scripts still read the whole project; triage filters
 them. The report says it is a diff review, so it is not read as a clean full audit.
 
+## Cheaper workers
+
+On a large project the agent can split the reading across subagents. Set `agents.worker_model` in `audit.config.yml`
+(for example `haiku`) to run those on a cheaper model, with your session's model as the lead. The lead re-checks every
+high and critical worker finding, and the report says which findings came from a worker and which the lead reviewed.
+How to choose the model differs per agent: see [adapters/README.md](adapters/README.md#worker-models).
+
 ## GitHub issues
 
 After the report, ask the agent to file issues. It shows a dry run first and files only after
@@ -251,7 +258,8 @@ AGENT_AUDIT_ONLINE=1 python -m unittest discover -s tests   # also query OSV wit
 python tests/run_e2e.py --agent claude --fixture node-web-app   # full audit on a fixture
 ```
 
-`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|redis-app|mongodb-app|sql-orm-app|firebase-app|hosted-backends-app|mcp-server-app|llm-app|github-actions-app|fail-open-app|injection-bait-app`.
+`run_e2e.py` takes `--agent claude|codex|gemini` and `--fixture node-web-app|python-web-app|python-flask-app|python-django-app|ruby-rails-app|laravel-app|oauth-app|browser-app|graphql-app|infrastructure-app|supabase-app|redis-app|mongodb-app|sql-orm-app|firebase-app|hosted-backends-app|mcp-server-app|llm-app|github-actions-app|fail-open-app|injection-bait-app|java-spring-app|mobile-app|spec-app`.
+`--worker-model haiku` asks for cheaper workers and prints the lead's and the workers' tokens apart.
 It copies the fixture to a temp dir, runs the agent headless and scores the result against
 `tests/expected/<fixture>.json`, which lists the planted bugs and the safe code next to them
 that must not be flagged.

@@ -32,6 +32,26 @@ The installer:
 
 If you move the toolkit folder, re-run the installer.
 
+## Worker models
+
+`agents.worker_model` in `audit.config.yml` asks for a cheaper model for the subagents that read code. Each agent
+sets it in its own way. From the vendors' docs on 2026-12-30; only Claude Code was run here.
+
+| Agent | How to set a subagent's model | Limits |
+|---|---|---|
+| Claude Code | the lead passes it as `model` when it starts a subagent (`haiku`, `sonnet`, `opus`) | nothing to install |
+| Codex | a custom agent file, `.codex/agents/<name>.toml`, with `model` next to `name`, `description` and `developer_instructions` | you write the file |
+| Gemini CLI | `.gemini/agents/<name>.md` with `model` in the frontmatter; the default is `inherit` | you write the file |
+| Kimi Code | a model pool under `[secondary_model]` in its config; the lead then picks from it per subagent | `model` in an agent file is ignored |
+| Cursor | `.cursor/agents/<name>.md` with `model` in the frontmatter | users report it being ignored; check which model ran |
+
+If the model can't be set, workers run on the session's model with the same short brief. The installer writes none
+of these files. The report names the model that was asked for: the scripts can't see which one ran.
+
+Sources: [Codex](https://developers.openai.com/codex/subagents), [Gemini CLI](https://geminicli.com/docs/core/subagents),
+[Kimi Code](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/agents.html),
+[Cursor](https://cursor.com/docs/subagents).
+
 ## Smoke audit for Kimi Code and Cursor
 
 `tests/run_e2e.py` runs Claude Code, Codex and Gemini headless. It does not drive Kimi Code or Cursor, so check

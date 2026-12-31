@@ -5,6 +5,12 @@
 # one does. Asking for a depth in the chat wins over this.
 depth: standard
 
+# Cheaper subagents for reading code, with your session's model as the lead that checks them. The model name is
+# passed to the agent as it is; adapters/README.md says which agents can use it.
+agents:
+  worker_model: inherit        # e.g. haiku; inherit = the session's model
+  review: high-and-critical    # worker findings the lead re-checks; also: sample (those plus one in five), all
+
 # Paths the audit skips (glob, relative to project root).
 exclude:
   - node_modules/**

@@ -76,11 +76,18 @@ class UsageTest(unittest.TestCase):
             return run_e2e.usage(path)
 
     def test_claude_counts_every_model(self):
-        model = {"inputTokens": 10, "outputTokens": 20, "cacheReadInputTokens": 12345678, "cacheCreationInputTokens": 5}
+        model = {"inputTokens": 10, "outputTokens": 20, "cacheReadInputTokens": 12345678, "cacheCreationInputTokens": 5,
+                 "costUSD": 0.75}
         got = self.read({"type": "result", "total_cost_usd": 1.5, "usage": {"input_tokens": 10},
                          "modelUsage": {"big": model, "small": model}})
+        self.assertIn("\n  small: Tokens: input 10, cache write 5, cache read 12345678, output 20; cost: $0.75",
+                      run_e2e.usage_line(got))
+        self.assertEqual(sorted(got.pop("models")), ["big", "small"])
         self.assertEqual(got, {"input": 20, "output": 40, "cache_read": 24691356, "cache_write": 10, "cost_usd": 1.5})
         self.assertIn("cache read 24691356, output 40; cost: $1.50", run_e2e.usage_line(got))
+
+    def test_one_model_is_not_listed_twice(self):
+        self.assertNotIn("\n", run_e2e.usage_line(self.read({"type": "result", "modelUsage": {"big": {"inputTokens": 1}}})))
 
     def test_codex_adds_turns_and_counts_cached_input_once(self):
         turn = {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 60, "output_tokens": 7}}

@@ -131,9 +131,13 @@ def usage(path):
                 add(input=(u.get("input_tokens") or 0) - cached, cache_read=cached, output=u.get("output_tokens"))
     if result:
         # modelUsage covers subagents and every model; usage is the main conversation only
-        for u in (result.get("modelUsage") or {}).values():
-            add(input=u.get("inputTokens"), cache_read=u.get("cacheReadInputTokens"),
-                cache_write=u.get("cacheCreationInputTokens"), output=u.get("outputTokens"))
+        models = {name: {"input": u.get("inputTokens") or 0, "cache_write": u.get("cacheCreationInputTokens") or 0,
+                         "cache_read": u.get("cacheReadInputTokens") or 0, "output": u.get("outputTokens") or 0,
+                         "cost_usd": u.get("costUSD") or 0} for name, u in (result.get("modelUsage") or {}).items()}
+        for u in models.values():
+            add(**{k: n for k, n in u.items() if k != "cost_usd"})
+        if len(models) > 1:
+            total["models"] = models  # lead and workers apart
         if not total:
             u = result.get("usage") or {}
             add(input=u.get("input_tokens"), cache_read=u.get("cache_read_input_tokens"),
@@ -148,7 +152,8 @@ def usage_line(counts):
         return "Tokens and cost: not reported by this agent"
     text = ", ".join("%s %d" % (k.replace("_", " "), counts[k])
                      for k in ("input", "cache_write", "cache_read", "output") if k in counts)
-    return "Tokens: %s; cost: %s" % (text, "$%.2f" % counts["cost_usd"] if "cost_usd" in counts else "not reported")
+    line = "Tokens: %s; cost: %s" % (text, "$%.2f" % counts["cost_usd"] if "cost_usd" in counts else "not reported")
+    return "\n".join([line] + ["  %s: %s" % (name, usage_line(u)) for name, u in sorted(counts.get("models", {}).items())])
 
 
 def redact_file(path):
@@ -200,6 +205,7 @@ def main():
     ap.add_argument("--cleanup", action="store_true", help="delete the temp copy and transcript after scoring")
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--depth", choices=DEPTHS, help="ask the agent for this audit depth")
+    ap.add_argument("--worker-model", help="write a config into the copy that asks for this model for workers")
     ap.add_argument("--prescan", action="store_true",
                     help="run recon and scans on the host first, as a user would when the agent's sandbox can't")
     ap.add_argument("--strict", action="store_true", help="also fail on severity or confidence outside the answer key")
@@ -217,6 +223,9 @@ def main():
         expected = os.path.join(ROOT, "tests", "expected", args.fixture + ".json")
         name = args.fixture
     base, project = prepare(src, name)
+    if args.worker_model:
+        with open(os.path.join(project, "audit.config.yml"), "x", encoding="utf-8") as fh:  # never over the project's own
+            fh.write("agents:\n  worker_model: %s\n" % args.worker_model)
     prompt = PROMPT
     if args.prescan:
         for script in ("recon.py", "scan.py"):

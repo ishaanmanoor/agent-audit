@@ -96,6 +96,8 @@
     },
     "introduced_by_change": { "type": "boolean" },
     "independently_verified": { "type": "boolean" },
+    "tier": { "enum": ["lead", "worker"], "description": "Which agent wrote it. Set by triage from the candidate file name." },
+    "lead_reviewed": { "type": "boolean", "description": "Set by triage: the lead gave a verdict on a worker's finding." },
     "merged_from": {
       "type": "array",
       "items": { "type": "string" },

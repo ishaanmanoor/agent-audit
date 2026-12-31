@@ -6,6 +6,7 @@ Optional: .security-audit/notes.md (written by the agent: scope, gaps, open ques
 is included verbatim under "Scope and limits".
 """
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -47,7 +48,22 @@ def scanner_only(findings_doc):
     inputs = findings_doc.get("inputs")
     if inputs is None:  # findings.json from before inputs were recorded
         return False
-    return not any(n.startswith(("agent", "live-")) for n in inputs)
+    return not any(n.startswith(("agent", "worker-", "live-")) for n in inputs)
+
+
+def with_worker_marks(cov, folder):
+    """The lead's coverage with the marks in candidates/worker-*.json put first, so the lead's win."""
+    marks = []
+    for path in sorted(glob.glob(os.path.join(folder, "worker-*.json"))):
+        try:
+            data = read_json(path)
+        except ValueError:
+            continue  # triage has already listed it as INVALID
+        if isinstance(data, dict) and isinstance(data.get("entries"), list):
+            marks += data["entries"]
+    if not marks or cov is not None and not (isinstance(cov, dict) and isinstance(cov.get("entries"), list)):
+        return cov
+    return {"entries": marks + (cov or {"entries": []})["entries"]}
 
 
 def inventory(recon, cov):
@@ -232,6 +248,11 @@ def render(project, findings_doc, recon, tools, notes, inv=None, pocs=None):
         out.append("")
     if (recon or {}).get("depth") in DEPTH_NOTES and not scanner_only(findings_doc):  # no review to grade
         out += ["> " + DEPTH_NOTES[recon["depth"]], ""]
+    from_workers = [f for f in fs if f.get("tier") == "worker"]
+    if from_workers:
+        out += ["> **Worker agents** wrote %d of these findings (model asked for: %s). The lead reviewed %d of them." % (
+            len(from_workers), "`%s`" % recon["agents"]["worker_model"] if ((recon or {}).get("agents") or {}).get("worker_model")
+            else "the session model", sum(1 for f in from_workers if f.get("lead_reviewed"))), ""]
     if scanner_only(findings_doc):
         out.append("> **Scanner-only run.** No agent review or live testing was supplied, so these results come from "
                    "pattern scanners and dependency checks alone. Logic flaws such as broken access control are "
@@ -294,7 +315,10 @@ def render(project, findings_doc, recon, tools, notes, inv=None, pocs=None):
             if f["fingerprint"] in (pocs or {}):
                 out.append(poc_line(pocs[f["fingerprint"]]))
             out.append("- Rule: `%s`%s" % (f["rule_id"], " (also: %s)" % ", ".join(f["merged_from"]) if f.get("merged_from") else ""))
-            out.append("- Found by: %s%s" % (f.get("tool") or f["source"], ", pack %s" % f["pack"] if f.get("pack") else ""))
+            out.append("- Found by: %s%s%s" % (
+                f.get("tool") or f["source"], ", pack %s" % f["pack"] if f.get("pack") else "",
+                ", worker agent; reviewed by the lead: %s" % ("yes" if f.get("lead_reviewed") else "**no**")
+                if f.get("tier") == "worker" else ""))
             if f.get("cvss"):
                 c = f["cvss"]
                 out.append("- CVSS v4.0: %.1f %s (`%s`)" % (c["score"], c["rating"], c["vector"]))
@@ -386,7 +410,7 @@ def main():
         cov, bad = read_json(os.path.join(od, "coverage.json")), False
     except ValueError:
         cov, bad = {}, True  # count nothing as reviewed
-    inv = inventory(recon, cov)
+    inv = inventory(recon, with_worker_marks(cov, os.path.join(od, "candidates")))
     if inv is not None and bad:
         inv["problems"] = ["coverage.json is not valid JSON"]
     if inv is not None:
