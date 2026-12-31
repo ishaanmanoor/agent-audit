@@ -58,6 +58,11 @@ instructions: []
 #  - Our own CSRF helper is lib/guard.js; do not report missing framework CSRF in routes that use it.
 #    expires: 2027-03-31
 
+# Files that say who may do what: a role matrix, permission notes. The reviewer compares them with
+# the code. API specs (OpenAPI, GraphQL directives, protobuf options) are found without this.
+permission_docs: []
+#  - docs/roles.md
+
 # Live testing (phase 4). Leave empty to skip.
 live:
   targets: []

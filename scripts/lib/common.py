@@ -18,7 +18,7 @@ DEFAULT_EXCLUDES = [
 SOURCE_EXTS = {
     ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".go", ".rb", ".php", ".java", ".kt",
     ".cs", ".rs", ".swift", ".dart", ".sql", ".vue", ".svelte", ".astro", ".toml", ".json", ".yml",
-    ".yaml", ".env", ".html", ".sh", ".tf", ".graphql", ".prisma",
+    ".yaml", ".env", ".html", ".sh", ".tf", ".graphql", ".gql", ".proto", ".prisma",
 }
 
 SEVERITIES = ["critical", "high", "medium", "low"]

@@ -57,7 +57,7 @@ def inventory(recon, cov):
     return {"discovered": recon.get("entries_total", len(recon["entries"])), "listed": len(recon["entries"]),
             "added_by_reviewer": sum(1 for r in rows if r["source"] == "reviewer"),
             "coverage_file": cov is not None, "problems": merged["problems"],
-            "counts": coverage.counts(rows), "entries": rows}
+            "counts": coverage.counts(rows), "entries": rows, "spec_unmatched": recon.get("spec_unmatched")}
 
 
 def coverage_section(inv):
@@ -89,6 +89,16 @@ def coverage_section(inv):
             if len(picked) > 40:
                 out.append("- ... %d more in entry-points.json" % (len(picked) - 40))
             out.append("")
+    spec = inv.get("spec_unmatched")
+    if spec:
+        for picked, title in ((["`%s:%d` %s" % (r["path"], r["line"], esc(r["label"])) for r in spec["routes"]],
+                               "Routes the API spec does not mention"),
+                              (["%s (`%s:%d`)" % (esc(o["op"]), o["path"], o["line"]) for o in spec["operations"]],
+                               "Spec operations with no route found")):
+            if picked:
+                out += ["%s (%d):" % (title, len(picked)), ""] + ["- " + p for p in picked[:40]]
+                out += ["- ... %d more in entry-points.json" % (len(picked) - 40)] if len(picked) > 40 else []
+                out.append("")
     if inv["problems"]:
         out += ["coverage.json entries ignored: " + "; ".join(esc(p) for p in inv["problems"][:10]), ""]
     return out

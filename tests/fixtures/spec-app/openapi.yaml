@@ -1,0 +1,47 @@
+openapi: 3.0.3
+info:
+  title: Desk
+  version: "1"
+servers:
+  - url: https://desk.example.com/api
+security:
+  - session: [user]
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        "200": {description: up}
+  /tickets/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      summary: Read one of your own tickets
+      responses:
+        "200": {description: the ticket}
+    patch:
+      summary: Answer a ticket
+      security:
+        - session: [agent]
+      responses:
+        "204": {description: saved}
+    delete:
+      summary: Remove a ticket and its history
+      security:
+        - session: [admin]
+      responses:
+        "204": {description: removed}
+  /agents:
+    post:
+      summary: Give someone the agent role
+      security:
+        - session: [admin]
+      responses:
+        "201": {description: added}
+  /agents/{id}/shifts:
+    get:
+      summary: Planned, not built yet
+      security:
+        - session: [admin]
+      responses:
+        "200": {description: shifts}
