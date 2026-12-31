@@ -5,7 +5,7 @@ description: Use when changing, testing or reviewing THIS repo (the agent-audit 
 
 # Work on agent-audit, lean
 
-Open the owning file first. Grep, then read line ranges. Never read AUDIT.md or scan.py whole.
+Open the owning file first. Grep, then read line ranges. Never read scan.py whole.
 Owners and invariants: [map.md](map.md) (load on demand).
 
 ## Smallest proof
@@ -21,6 +21,7 @@ Owners and invariants: [map.md](map.md) (load on demand).
 | entry points, coverage | `$T "test_coverage.py"` |
 | lib, schema | `$T "test_lib.py"` |
 | sarif / issues / live | `$T "test_sarif.py"` / `"test_file_issues.py"` / `"test_live.py"` |
+| `AUDIT.md`, `audit/` | `$T "test_playbook.py"` |
 | adapters / scorer / e2e runner | `$T "test_adapters.py"` / `"test_eval.py"` / `"test_run_e2e.py"` |
 
 Full suite `$T "test_*.py"` once, before push.

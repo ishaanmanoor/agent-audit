@@ -1,0 +1,23 @@
+{
+  "fixture": "java-spring-app",
+  "packs": ["core", "java-spring"],
+  "must_find": [
+    {"id": "jpql-part-name", "path": "src/main/java/com/example/depot/PartSearch.java", "lines": [20, 23], "area": ["injection"], "min_severity": "high"},
+    {"id": "internal-open", "path": "src/main/java/com/example/depot/SiteSecurity.java", "lines": [21, 21], "area": ["access-control", "auth"], "min_severity": "high", "also": [{"path": "src/main/java/com/example/depot/StockController.java", "lines": [11, 23]}]},
+    {"id": "csrf-off-with-form-login", "path": "src/main/java/com/example/depot/SiteSecurity.java", "lines": [16, 17], "area": ["access-control", "auth", "config"], "min_severity": "medium"},
+    {"id": "manifest-entities", "path": "src/main/java/com/example/depot/ManifestController.java", "lines": [12, 18], "area": ["injection", "config"], "min_severity": "high"},
+    {"id": "basket-any-class", "path": "src/main/java/com/example/depot/BasketController.java", "lines": [14, 21], "area": ["injection"], "min_severity": "high"},
+    {"id": "actuator-all", "path": "src/main/resources/application.properties", "lines": [3, 3], "area": ["config", "access-control", "data-exposure"], "min_severity": "medium"},
+    {"id": "refund-without-role", "path": "src/main/java/com/example/depot/StaffController.java", "lines": [27, 32], "area": ["access-control", "auth"], "min_severity": "high", "semgrep": false},
+    {"id": "order-read-without-owner", "path": "src/main/java/com/example/depot/OrderController.java", "lines": [20, 23], "area": ["access-control"], "min_severity": "high", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "sorted-by-fixed-column", "path": "src/main/java/com/example/depot/PartSearch.java", "lines": [25, 30]},
+    {"id": "health-public", "path": "src/main/java/com/example/depot/SiteSecurity.java", "lines": [20, 20]},
+    {"id": "partner-stateless", "path": "src/main/java/com/example/depot/PartnerSecurity.java", "lines": [14, 23]},
+    {"id": "invoice-doctype-off", "path": "src/main/java/com/example/depot/InvoiceController.java", "lines": [12, 18]},
+    {"id": "events-own-types", "path": "src/main/java/com/example/depot/ShipmentEvents.java", "lines": [18, 26]},
+    {"id": "batch-health-info", "path": "src/main/resources/application-batch.properties", "lines": [2, 2]},
+    {"id": "cancel-scoped-to-owner", "path": "src/main/java/com/example/depot/OrderController.java", "lines": [25, 29]}
+  ]
+}

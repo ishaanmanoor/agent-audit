@@ -15,10 +15,10 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import coverage, diff, digest, miniyaml  # noqa: E402
+from lib import coverage, diff, digest, miniyaml, specs  # noqa: E402
 from lib.findings import redact  # noqa: E402
 from lib.common import (DEPTHS, OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
-                        iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
+                        inside, iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
 
 LANGS = {
     ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
@@ -32,6 +32,8 @@ IMPORT_SIGNALS = [
     (re.compile(r"^\s*(import|from)\s+sqlite3\b", re.M), ("database", "SQLite")),
     (re.compile(r"require\(['\"]node:sqlite['\"]\)|from ['\"]node:sqlite['\"]"), ("database", "SQLite")),
     (re.compile(r"\bTURSO_(?:DATABASE_)?(?:URL|TOKEN|AUTH_TOKEN)\b|\blibsql://"), ("database", "libSQL/Turso")),
+    (re.compile(r"^import\s+org\.springframework\.", re.M), ("framework", "Spring")),
+    (re.compile(r"^\s+sdk:\s*flutter\s*$|^import 'package:flutter/", re.M), ("framework", "Flutter")),
 ]
 
 DEP_SIGNALS = {
@@ -51,6 +53,7 @@ DEP_SIGNALS = {
     "@neondatabase/serverless": ("database", "Neon"), "@planetscale/database": ("database", "PlanetScale"),
     "mongodb": ("database", "MongoDB"), "mongoose": ("database", "MongoDB"), "prisma": ("database", "Prisma"),
     "@prisma/client": ("database", "Prisma"), "drizzle-orm": ("database", "Drizzle"),
+    "react-native": ("framework", "React Native"), "expo": ("framework", "Expo"),
     "electron": ("framework", "Electron"), "@tursodatabase/serverless": ("database", "libSQL/Turso"),
     "@libsql/client": ("database", "libSQL/Turso"), "sqlalchemy": ("database", "SQLAlchemy"),
     "redis": ("database", "Redis"), "ioredis": ("database", "Redis"), "firebase": ("database", "Firebase"),
@@ -194,7 +197,7 @@ def git_info(project):
 
 RUN_STATE = ["candidates", "raw", "verdicts.json", "findings.json", "security-report.md", "tools.json",
              "recon.json", "notes.md", "coverage.json", "entry-points.json", "requests.log", "issues-plan.json",
-             "issues-result.json", "live", "sbom.cdx.json"]
+             "issues-result.json", "live", "sbom.cdx.json", "poc"]
 
 
 def fresh_run(project):
@@ -237,6 +240,21 @@ def project_instructions(cfg):
     return [t[:MAX_INSTRUCTION_CHARS] for t in texts if t][:MAX_INSTRUCTIONS]
 
 
+def permission_docs(project, cfg):
+    """(files, problems) for the role and permission docs the config points at. Only files inside the project."""
+    wanted = cfg.get("permission_docs") or []
+    files, problems = [], []
+    for item in ([wanted] if isinstance(wanted, str) else wanted if isinstance(wanted, list) else [])[:20]:
+        path = os.path.join(project, str(item))
+        ok = os.path.isfile(path) and inside(project, path)
+        (files if ok else problems).append(str(item).replace("\\", "/")[:200])
+    return files, problems
+
+
+MAX_SPEC_BYTES = 5_000_000
+_SPEC_NAME = re.compile(r"(?:openapi|swagger)[^/]*\.(?:json|ya?ml)$", re.I)
+
+
 def run(project, cfg, changes=None):
     excludes = cfg.get("exclude") or []
     files = list(iter_files(project, excludes))
@@ -272,6 +290,12 @@ def run(project, cfg, changes=None):
             entry_points.append({"path": rpath, "handlers": len(found_here)})
     if any(coverage.is_pages_function(e) for e in entries):
         found["deploy"].add("Cloudflare Pages")
+    read_already = {r for r, _ in source_texts}
+    big = [(r, read_text(a, MAX_SPEC_BYTES)) for r, a in iter_files(project, excludes, max_bytes=MAX_SPEC_BYTES)
+           if _SPEC_NAME.search(r) and r not in read_already]
+    api_specs = specs.find(source_texts + big)
+    unmatched = specs.link(entries, api_specs)
+    docs, missing_docs = permission_docs(project, cfg)
     silent = [] if changes is not None else silent_folders(rpaths, entries)
     if changes is not None:  # diff review: the coverage ledger is the handlers in changed files
         entries = [e for e in entries if e["path"] in changes["files"]]
@@ -322,6 +346,10 @@ def run(project, cfg, changes=None):
         "entries": entries[:coverage.MAX_ENTRIES],
         "entries_total": len(entries),
         "folders_without_entries": silent,
+        "specs": api_specs,
+        "spec_unmatched": unmatched,
+        "permission_docs": docs,
+        "permission_docs_missing": missing_docs,
         "git": git_info(project),
         "diff": changes,
         "instructions": project_instructions(cfg),
@@ -337,7 +365,7 @@ def summary(r):
         "Languages: %s" % (", ".join("%s (%d)" % kv for kv in r["languages"].items()) or "none detected"),
     ]
     if r.get("depth", "standard") != "standard":
-        lines.append("Depth: %s (see \"Depth\" in AUDIT.md)" % r["depth"])
+        lines.append("Depth: %s (see \"Depth\" in audit/recon.md)" % r["depth"])
     for key in ("frameworks", "databases", "auth", "services", "mcp", "deploy"):
         if r[key]:
             lines.append("%s: %s" % (key.capitalize(), ", ".join(r[key])))
@@ -353,8 +381,22 @@ def summary(r):
     if r["folders_without_entries"]:
         lines.append("No entry point found in: %s. Check by hand." % ", ".join(
             "%s/ (source files: %d)" % (digest.place(x["folder"]), x["files"]) for x in r["folders_without_entries"][:10]))
+    for spec in r["specs"]:
+        lines.append("API spec: %s (%s, %d operations)%s" % (
+            digest.place(spec["path"]), spec["kind"], len(spec["operations"]),
+            ". " + spec["note"] if spec.get("note") else ""))
+    if r["spec_unmatched"]:
+        lines.append("  Routes with no spec: %d. Spec operations with no route found: %d. Compare each `spec.requires` "
+                     "in recon.json with the handler." % (len(r["spec_unmatched"]["routes"]), len(r["spec_unmatched"]["operations"])))
+    if r["permission_docs"]:
+        lines.append("Permission docs to compare with the code: %s" % ", ".join(map(digest.place, r["permission_docs"])))
+    if r["permission_docs_missing"]:
+        lines.append("Permission docs not found in the project: %s" % ", ".join(map(digest.place, r["permission_docs_missing"])))
     if r["instructions"]:
         lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
+    if r.get("poc"):
+        lines.append("PoC tests: %s (see audit/poc.md)" % (
+            "requested" if r["poc"] == "requested" else "the config offers them; ask the user before running any project code"))
     lines.append("Packs loaded:")
     for p in r["packs"]:
         lines.append("  - %s: %s" % (p["name"], p["reason"]))
@@ -370,6 +412,7 @@ def main():
     ap.add_argument("--diff", nargs="?", const="", metavar="BASE",
                     help="review only what changed since BASE (default: merge base with the default branch)")
     ap.add_argument("--depth", choices=DEPTHS, help="how far to review (default: `depth` in the config, else standard)")
+    ap.add_argument("--poc", action="store_true", help="also prove confirmed findings with tests that run the project's code")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     cfg = load_config(project, args.config)
@@ -387,6 +430,8 @@ def main():
     fresh_run(project)
     result = run(project, cfg, changes)
     result["depth"] = depth
+    # the config comes from the project, so it can suggest running the project's code but not allow it
+    result["poc"] = "requested" if args.poc else "offered" if cfg.get("poc") is True else None
     out = args.out or os.path.join(out_dir(project), "recon.json")
     write_json(out, result)
     print(summary(result))

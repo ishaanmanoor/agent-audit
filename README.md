@@ -7,7 +7,7 @@ miss, ranks what it finds and (after you approve) files GitHub issues.
 
 - **No API keys, no hosted service.** It is instructions plus local Python scripts. Your agent
   does the reading on your own plan.
-- **One audit, every agent.** The logic lives in [AUDIT.md](AUDIT.md). Each agent gets a thin
+- **One audit, every agent.** The logic lives in [AUDIT.md](AUDIT.md) and [audit/](audit). Each agent gets a thin
   adapter that points at it.
 - **Stack packs.** A core pack runs everywhere. Packs for Supabase, MCP servers, Node web,
   Python web, and Ruby on Rails load only when their stack is detected.
@@ -191,6 +191,7 @@ staging URLs and throwaway test accounts. The agent asks you to confirm the targ
 plan of read-only requests (and race probes, if you allow any) and shows you a dry run before sending anything.
 
 ```sh
+python scripts/probe.py <project> --draft staging  # write a plan from the `records` of your test accounts
 python scripts/probe.py <project>                 # dry run of .security-audit/live/plan.json
 python scripts/probe.py <project> --send          # send it
 python scripts/probe.py <project> --mcp staging --path /mcp --send   # MCP endpoint without credentials
@@ -198,13 +199,22 @@ python packs/supabase/checks/rls_probe.py <project> --send           # Supabase 
 ```
 
 With two or more test accounts, a plan item with an `owner` reads that account's record as every other account and
-anonymously, and reports replies that match.
+anonymously, and reports replies that match. `--draft` writes those items for you and names the routes no record covers.
 
 The scripts only contact hosts in `live.targets`, never follow redirects, send only
 `GET`/`HEAD`/`OPTIONS` (plus MCP list calls, Supabase sign-in, and parallel copies of a write you list in
 `live.race_routes`, on staging only), apply the rate limit and
 request budget, and log every request to `.security-audit/live/requests.json`. A production
 target needs `allow_production: true` and you typing its host name at the console.
+
+## Proof-of-concept tests
+
+Off by default. Ask for them, or run `recon.py <project> --poc`, and the agent writes a small test for each confirmed
+finding it can reach with the project's own test framework. The test states the correct behaviour, so it fails while
+the bug is there and passes once it is fixed. Tests go in `.security-audit/poc/`, and the report links each one.
+
+This runs the project's code on your machine, so only use it on code you trust. `poc: true` in `audit.config.yml` makes
+the agent offer it; it still asks you first, because that file belongs to the project.
 
 ## Packs
 
@@ -224,8 +234,10 @@ target needs `allow_production: true` and you typing its host name at the consol
 | [laravel](packs/laravel/PACK.md) | `laravel/framework` or `artisan` | route policies, model mass assignment, raw SQL, file downloads, SSRF, debug mode, application keys |
 | [oauth-oidc](packs/oauth-oidc/PACK.md) | an OAuth/OIDC client library (openid-client, passport strategies, next-auth, authlib, allauth, omniauth, ...) | redirect URIs, state/nonce/PKCE, token signature, issuer and audience checks, email-based account linking, scopes |
 | [browser](packs/browser/PACK.md) | a frontend framework (React, Vue, Svelte, Angular, ...) or `index.html` | DOM XSS sinks and sanitization, `postMessage` origin checks, tokens in web storage, `javascript:` URLs |
+| [mobile](packs/mobile/PACK.md) | `react-native` or `expo` dependency, or a Flutter `pubspec.yaml` | secrets built into the app, tokens in plain storage, deep links that act or sign in, WebView bridges, cleartext traffic, OAuth redirects without PKCE |
 | [infrastructure](packs/infrastructure/PACK.md) | Dockerfile, Compose, Kubernetes manifests, Terraform `.tf` files | container privileges, host access, public exposure, IAM scope, plaintext secrets, retention |
 | [go-web](packs/go-web/PACK.md) | `go.mod`, or a Go router or `net/http` import | missing middleware and owner checks, SQL and file paths built from input, `text/template` in responses, TLS verification off, unpinned JWT algorithms |
+| [java-spring](packs/java-spring/PACK.md) | an `org.springframework` import | open paths in filter chains, missing method and owner checks, CSRF off with cookies, JPA queries built from input, Jackson default typing, XML entities, exposed actuator |
 | [github-actions](packs/github-actions/PACK.md) | `.github/workflows` | expression injection, pull_request_target with untrusted code, token permissions, unpinned actions, self-hosted runners, coding agents on untrusted events |
 | [mcp-server](packs/mcp-server/PACK.md) | MCP SDKs | per-tool auth, argument validation, path traversal, command injection, output leaks, prompt injection |
 | [llm-app](packs/llm-app/PACK.md) | Anthropic, OpenAI, Google GenAI, LangChain, LlamaIndex, Vercel AI SDK or LiteLLM packages | model output in code, SQL, HTML and redirects, tool permissions, prompt injection impact, shared caches, client-side keys, spend limits |
@@ -256,6 +268,13 @@ python tests/eval_fixture.py <project>/.security-audit/findings.json tests/expec
 
 `--score` prints one line of JSON (found, decoys, under/over-rated, calibrated, passed) for
 comparing agents and releases.
+
+### Live probe against a local staging app
+
+`python tests/staging_check.py` starts a copy of the FastAPI fixture on this machine with a throwaway database and test
+accounts, runs the real probe against it, and checks from the server's side that unlisted targets, writes, redirects,
+extra requests and production hosts are refused. It removes everything at the end. It needs the fixture's packages; the
+top of the file says how to install them into their own environment. Run it after changing `scripts/lib/live.py`.
 
 ### Blind audits of other projects
 

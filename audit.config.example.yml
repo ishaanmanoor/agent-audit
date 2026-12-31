@@ -1,7 +1,7 @@
 # agent-audit config. Copy to audit.config.yml in the project you audit.
 # Everything is optional. With no config the audit is static only.
 
-# How far the review goes: quick, standard (the default) or deep. AUDIT.md "Depth" says what each
+# How far the review goes: quick, standard (the default) or deep. audit/recon.md "Depth" says what each
 # one does. Asking for a depth in the chat wins over this.
 depth: standard
 
@@ -58,6 +58,15 @@ instructions: []
 #  - Our own CSRF helper is lib/guard.js; do not report missing framework CSRF in routes that use it.
 #    expires: 2027-03-31
 
+# Files that say who may do what: a role matrix, permission notes. The reviewer compares them with
+# the code. API specs (OpenAPI, GraphQL directives, protobuf options) are found without this.
+permission_docs: []
+#  - docs/roles.md
+
+# Offer to prove confirmed findings with tests that run this project's code. The agent still asks you
+# first: this file alone never allows it. `recon.py --poc` asks for it directly.
+poc: false
+
 # Live testing (phase 4). Leave empty to skip.
 live:
   targets: []
@@ -79,11 +88,13 @@ live:
   # Only AUDIT_* names are allowed, so a config committed to a repo cannot read other secrets.
   # token: sent as "Authorization: Bearer <token>". headers: any other auth headers.
   # email/password: used by the Supabase probe to sign in.
+  # records: paths only this account may read; `probe.py --draft staging` turns them into cross-user checks.
   accounts: []
   #  - name: alice
   #    token: env:AUDIT_ALICE_TOKEN
   #    email: env:AUDIT_ALICE_EMAIL
   #    password: env:AUDIT_ALICE_PASSWORD
+  #    records: [/api/notes/7, /api/orders/12]
   #  - name: bob
   #    headers:
   #      Cookie: env:AUDIT_BOB_COOKIE

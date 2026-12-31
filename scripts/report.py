@@ -7,6 +7,7 @@ is included verbatim under "Scope and limits".
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import coverage, standards  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, out_dir, read_json, read_text,  # noqa: E402
                         safe_which, write_json, write_text, GIT_SAFE_ARGS)
+from lib.findings import redact  # noqa: E402
 
 
 def commit(project):
@@ -57,7 +59,7 @@ def inventory(recon, cov):
     return {"discovered": recon.get("entries_total", len(recon["entries"])), "listed": len(recon["entries"]),
             "added_by_reviewer": sum(1 for r in rows if r["source"] == "reviewer"),
             "coverage_file": cov is not None, "problems": merged["problems"],
-            "counts": coverage.counts(rows), "entries": rows}
+            "counts": coverage.counts(rows), "entries": rows, "spec_unmatched": recon.get("spec_unmatched")}
 
 
 def coverage_section(inv):
@@ -89,6 +91,16 @@ def coverage_section(inv):
             if len(picked) > 40:
                 out.append("- ... %d more in entry-points.json" % (len(picked) - 40))
             out.append("")
+    spec = inv.get("spec_unmatched")
+    if spec:
+        for picked, title in ((["`%s:%d` %s" % (r["path"], r["line"], esc(r["label"])) for r in spec["routes"]],
+                               "Routes the API spec does not mention"),
+                              (["%s (`%s:%d`)" % (esc(o["op"]), o["path"], o["line"]) for o in spec["operations"]],
+                               "Spec operations with no route found")):
+            if picked:
+                out += ["%s (%d):" % (title, len(picked)), ""] + ["- " + p for p in picked[:40]]
+                out += ["- ... %d more in entry-points.json" % (len(picked) - 40)] if len(picked) > 40 else []
+                out.append("")
     if inv["problems"]:
         out += ["coverage.json entries ignored: " + "; ".join(esc(p) for p in inv["problems"][:10]), ""]
     return out
@@ -170,7 +182,42 @@ DEPTH_NOTES = {
 }
 
 
-def render(project, findings_doc, recon, tools, notes, inv=None):
+POC_OUTCOMES = {"failed-as-expected": "fails as expected, so the bug is real",
+                "passed": "**passes, so this finding is doubtful**", "not-run": "not run"}
+
+
+def poc_results(folder, fingerprints):
+    """({fingerprint: result}, problems) from the agent's poc/results.json."""
+    path, good, problems = os.path.join(folder, "results.json"), {}, []
+    if not os.path.isfile(path):
+        return good, problems
+    rows = read_json(path)
+    if not isinstance(rows, list):
+        return good, ["poc/results.json is not a list"]
+    for i, r in enumerate(rows):
+        r = r if isinstance(r, dict) else {}
+        test = r.get("test")
+        if r.get("fingerprint") not in fingerprints:
+            problem = "names no finding in this report"
+        elif r.get("outcome") not in POC_OUTCOMES:
+            problem = "outcome must be one of %s" % ", ".join(POC_OUTCOMES)
+        elif r["outcome"] != "not-run" and not (
+                isinstance(test, str) and re.fullmatch(r"[\w.-]+", test) and os.path.isfile(os.path.join(folder, test))):
+            problem = "test must name a file in .security-audit/poc/"
+        else:
+            good[r["fingerprint"]] = r
+            continue
+        problems.append("poc/results.json[%d]: %s" % (i, problem))
+    return good, problems
+
+
+def poc_line(r):
+    ran = r["outcome"] != "not-run"
+    return "- PoC test: %s%s%s" % ("[`poc/%s`](poc/%s) " % (r["test"], r["test"]) if ran else "", POC_OUTCOMES[r["outcome"]],
+                                   ". " + esc(redact(str(r["reason"]))[:300]) if r.get("reason") else "")
+
+
+def render(project, findings_doc, recon, tools, notes, inv=None, pocs=None):
     fs = findings_doc.get("findings", [])
     out = ["# Security report", ""]
     c = commit(project)
@@ -244,6 +291,8 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
             out.append("- Severity: **%s**, confidence: **%s**, area: %s" % (f["severity"], f["confidence"], f["area"]))
             if f["severity"] in ("critical", "high"):
                 out.append("- Independently verified: %s" % ("yes" if f.get("independently_verified") else "**no**"))
+            if f["fingerprint"] in (pocs or {}):
+                out.append(poc_line(pocs[f["fingerprint"]]))
             out.append("- Rule: `%s`%s" % (f["rule_id"], " (also: %s)" % ", ".join(f["merged_from"]) if f.get("merged_from") else ""))
             out.append("- Found by: %s%s" % (f.get("tool") or f["source"], ", pack %s" % f["pack"] if f.get("pack") else ""))
             if f.get("cvss"):
@@ -310,7 +359,7 @@ def render(project, findings_doc, recon, tools, notes, inv=None):
     if inv is not None:
         out += coverage_section(inv)
     out += ["## Scope and limits", ""]
-    out.append(notes.strip() if notes.strip() else "_The agent did not write notes.md for this run._")
+    out.append(redact(notes.strip()) if notes.strip() else "_The agent did not write notes.md for this run._")
     out.append("")
     if dropped:
         out += ["## Dropped in triage", "", "| Rule | Location | Reason |", "|---|---|---|"]
@@ -342,8 +391,14 @@ def main():
         inv["problems"] = ["coverage.json is not valid JSON"]
     if inv is not None:
         write_json(os.path.join(od, "entry-points.json"), inv)
+    try:
+        pocs, problems = poc_results(os.path.join(od, "poc"), {f["fingerprint"] for f in doc.get("findings", [])})
+    except ValueError:
+        pocs, problems = {}, ["poc/results.json is not valid JSON"]
+    for problem in problems:
+        print("POC IGNORED %s" % problem, file=sys.stderr)
     text = render(project, doc, recon, read_json(os.path.join(od, "tools.json"), []),
-                  read_text(os.path.join(od, "notes.md")), inv)
+                  read_text(os.path.join(od, "notes.md")), inv, pocs)
     path = os.path.join(od, "security-report.md")
     write_text(path, text)
     print("Wrote %s (%d findings)" % (path, len(doc.get("findings", []))))

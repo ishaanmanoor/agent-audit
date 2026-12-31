@@ -122,6 +122,53 @@ before any run, and no rules were changed for these scores.
   was credited to another finding in both apps; both audits also reported it separately.
 - Codex and Gemini have not been run.
 
+## Splitting AUDIT.md (2026-12-30)
+
+AUDIT.md went from 32 KB to under 4 KB; each phase's steps moved, unchanged, to `audit/`. One Claude Code run
+per cell, before and after:
+
+| Fixture | Playbook | Required | Decoys | Cache write | Cache read | Output | Cost |
+|---|---|---|---|---|---|---|---|
+| mcp-server-app | one file | 4/4 | 0 | 127k | 1.12M | 13.6k | $1.51 |
+| mcp-server-app | split | 4/4 | 0 | 118k | 0.90M | 11.0k | $1.35 |
+| node-web-app | one file | 9/9 +1 optional | 0 | 136k | 1.14M | 17.0k | $1.66 |
+| node-web-app | split | 9/9 +1 optional | 0 | 141k | 1.38M | 20.8k | $1.82 |
+
+- No bugs lost and no decoys flagged. Cost went down on one fixture and up on the other, so a single agent that
+  runs every phase saves nothing measurable: it still reads most of the text, and run-to-run noise is larger.
+- The mcp-server-app transcript shows the agent reading recon, review, triage and report as each phase started,
+  and not the live, diff or issues files.
+- The saving is for subagents, which read `audit/worker.md` (under 3 KB) instead of all of it. Neither fixture is
+  large enough for the agent to have used subagents, so that is not measured.
+
+## Verification pass and depth (2026-12-30)
+
+Claude Code (Opus 5.6), Windows, Semgrep 1.189.0, no Gitleaks. One run per row, so small differences mean nothing.
+
+| Fixture | Depth | Verification subagents | Required | Decoys | Output tokens | Time | Cost |
+|---|---|---|---|---|---|---|---|
+| mcp-server-app | standard | none | 4/4 | 0 | 11.0k | - | $1.35 |
+| mcp-server-app | standard | one per high or critical | 4/4 | 0 | 31.8k | 3:56 | $2.00 |
+| node-web-app | quick | none | 9/9 +1 optional | 0 | 14.8k | 2:32 | $1.10 |
+| node-web-app | standard | none | 9/9 +1 optional | 0 | 20.8k | 3:35 | $1.82 |
+| node-web-app | standard | one per high or critical | 9/9 +1 optional | 0 | 51.8k | 4:18 | $3.31 |
+| node-web-app | deep | one per high or critical | 9/9 +1 optional | 0 | 39.7k | 3:41 | $2.61 |
+
+- Before this change the Claude adapter did not say that asking for an audit asks for these subagents, and no
+  standard run started any: the report said "Independently verified: no" for every finding.
+- With the pass, 13 high and critical findings were challenged in the two standard runs: 12 held, one went from
+  high to medium (secrets in a tool's output), none was rejected. No bug was lost.
+- It could not show fewer false positives here, because the runs without it flagged no decoys either. It costs about
+  half as much again on the small fixture and nearly twice as much on the other.
+- The runs with the pass also start without the user's own MCP servers (`--strict-mcp-config`), which the two
+  standard runs without it had loaded. That makes the pass look slightly cheaper than it is.
+- Quick found everything because node-web-app is small: that run still reviewed all 20 entry points. Don't read it
+  as quick being as good on a real project. Deep and standard do the same work at this size.
+- Not measured: Codex and Gemini, which are not installed here.
+
+First runs of three newer fixtures, standard depth, no subagents: spec-app 1/1 ($1.23), java-spring-app 8/8 ($1.48),
+mobile-app 8/8 ($1.56), no decoys flagged in any.
+
 ## Open items
 
 - Run Gemini e2e after `gemini` is signed in interactively (0.73 installed; headless still

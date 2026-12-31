@@ -82,6 +82,21 @@ class LocalRulesTest(unittest.TestCase):
         ids, bad = localrules.collect(self.p, self.dest)
         self.assertEqual((ids, list(bad)), (["good"], ["linked"]))
 
+    def test_a_rule_left_out_of_the_batch_result_is_tested_alone(self):
+        for name in ("good", "left-out"):
+            for ext in (".yml", ".js"):
+                open(os.path.join(self.dest, name + ext), "w").close()
+        calls = []
+
+        def run(args):
+            calls.append(args[-2:])
+            rule = "good" if args[-2:] == [".", "."] else "left-out"
+            check = {"passed": True, "matches": {"t": {}}}
+            return json.dumps({"results": {rule + ".yml": {"checks": {rule: check}}}}), ""
+
+        self.assertEqual(localrules.failing(self.dest, ["good", "left-out"], run), {})
+        self.assertEqual(calls, [[".", "."], ["left-out.yml", "left-out.js"]])
+
     @unittest.skipUnless(SEMGREP, "Semgrep is needed to run rules")
     def test_a_rule_finds_variants_and_broken_rules_are_reported(self):
         self.write("src/orders.js", "function a(id) {\n  return Order.findById(id);\n}\n")

@@ -1,0 +1,14 @@
+{
+  "fixture": "spec-app",
+  "packs": ["core", "node-web"],
+  "must_find": [
+    {"id": "ticket-removed-by-any-user", "path": "src/tickets.js", "lines": [19, 22], "area": ["access-control", "auth"], "min_severity": "high", "also": [{"path": "openapi.yaml", "lines": [28, 33]}], "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "answer-needs-agent", "path": "src/tickets.js", "lines": [14, 17]},
+    {"id": "read-own-ticket", "path": "src/tickets.js", "lines": [8, 12]},
+    {"id": "agents-router-guard", "path": "src/agents.js", "lines": [6, 11]},
+    {"id": "health-public", "path": "src/server.js", "lines": [11, 11]},
+    {"id": "log-not-in-spec", "path": "src/server.js", "lines": [13, 16]}
+  ]
+}

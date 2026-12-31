@@ -17,13 +17,13 @@ DEFAULT_EXCLUDES = [
 
 SOURCE_EXTS = {
     ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".go", ".rb", ".php", ".java", ".kt",
-    ".cs", ".rs", ".swift", ".sql", ".vue", ".svelte", ".astro", ".toml", ".json", ".yml",
-    ".yaml", ".env", ".html", ".sh", ".tf", ".graphql", ".prisma",
+    ".cs", ".rs", ".swift", ".dart", ".sql", ".vue", ".svelte", ".astro", ".toml", ".json", ".yml",
+    ".yaml", ".env", ".html", ".sh", ".tf", ".graphql", ".gql", ".proto", ".prisma",
 }
 
 SEVERITIES = ["critical", "high", "medium", "low"]
 CONFIDENCES = ["confirmed", "likely", "suspected"]
-DEPTHS = ["quick", "standard", "deep"]  # AUDIT.md says what each one skips
+DEPTHS = ["quick", "standard", "deep"]  # audit/recon.md says what each one skips
 
 
 class UnsafeOutput(RuntimeError):

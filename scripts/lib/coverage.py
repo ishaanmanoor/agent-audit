@@ -13,6 +13,8 @@ MAX_ENTRIES = 2000
 _JS_ROUTE = re.compile(
     r"\b(?:app|api|server|fastify|hono|\w*[rR]outer|\w*[aA]pp)\.(get|post|put|patch|delete|all|head|options)"
     r"\s*\(\s*['\"`]([^'\"`]*)")
+# const tickets = Router(): any name can hold a router
+_JS_ROUTER = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*=\s*(?:new\s+)?(?:express\.)?(?:Router|Hono|express|[fF]astify)\s*\(")
 _PY_ROUTE = re.compile(r"^\s*@\w+\.(route|get|post|put|patch|delete|api_route|websocket)\(\s*['\"]([^'\"]*)")
 _PY_METHODS = re.compile(r"methods\s*=\s*[\[(]([^\])]*)")
 _DJANGO = re.compile(r"\b(?:re_)?path\(\s*r?['\"]([^'\"]*)['\"]\s*,\s*(?!include\b)([\w.]+)")
@@ -40,11 +42,36 @@ _PAGES_FN = re.compile(r"\bexport\s+(?:(?:async\s+)?function\s*\*?\s*|(?:const|l
 _WORKER = re.compile(r"^[ \t]*export\s+default\s*\{", re.M)
 _WORKER_FETCH = re.compile(r"(?:^|[{,])[ \t]*(?:async\s+)?fetch\s*(?:\([^)]*\)\s*(?::[^{;]{1,80})?\{|[:,}])", re.M)
 _IPC = re.compile(r"\bipcMain\.(?:handle|handleOnce|on|once)\s*\(\s*['\"`]?([\w:./-]+)")
+# a link that opens a mobile app: any page or app can send one
+_JS_LINK = re.compile(r"\bLinking\.(?:addEventListener|getInitialURL)\s*\(|\buse(?:Linking)?URL\s*\(\s*\)")
+_DART_LINK = re.compile(r"\b(?:uriLinkStream|allUriLinkStream|linkStream|getInitialLink|getInitialUri)\b")
 _JS_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
 # the path must start with "/", which leaves out r.Header.Get("Accept") and http.Get("https://...")
 _GO_ROUTE = re.compile(r"\b\w+\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Get|Post|Put|Patch|Delete|Head|Options|All)"
                        r"\(\s*\"(/[^\"]*)\"\s*,")
 _GO_HANDLE = re.compile(r"\.(?:HandleFunc|Handle)\(\s*\"(?:([A-Z]+) )?([^\" /]*/[^\"]*)\"")  # net/http, gorilla
+
+_JAVA_ROUTE = re.compile(r"^\s*@(Get|Post|Put|Patch|Delete|Request)Mapping\b(?:\s*\((.*))?")
+_JAVA_PATH = re.compile(r"(?:^|\b(?:value|path)\s*=)\s*(?:(?:\{|\[|arrayOf\()\s*)?\"([^\"]*)\"")
+_JAVA_VERB = re.compile(r"\bRequestMethod\.([A-Z]+)")
+_JAVA_TYPE = re.compile(r"\b(?:class|interface)\s+\w")
+_JAVA_FN = re.compile(r"^[^@(\n]*\b(\w+)\(")
+_JAVA_JOB = re.compile(r"^\s*@(Scheduled|KafkaListener|RabbitListener|JmsListener|SqsListener)\b")
+
+
+def _java_mapping(lines, i):
+    """(verb, path, on_type) of the Spring mapping annotation at lines[i], else None."""
+    m = _JAVA_ROUTE.match(lines[i])
+    if not m:
+        return None
+    args = m.group(2) or ""
+    if m.group(2) is not None and ")" not in args:  # arguments on the next lines
+        args = " ".join([args] + lines[i + 1:i + 6])
+    path = _JAVA_PATH.search(args)
+    verbs = _JAVA_VERB.findall(args) if m.group(1) == "Request" else [m.group(1).upper()]
+    target = next((l for l in lines[i + 1:i + 12] if _JAVA_TYPE.search(l) or l.rstrip().endswith(("{", ";"))), "")
+    on_type = m.group(1) == "Request" and bool(_JAVA_TYPE.search(lines[i] + target))
+    return ",".join(verbs) or "ANY", path.group(1) if path else "", on_type
 
 
 def _route_path(rpath):
@@ -90,11 +117,16 @@ def discover(rpath, text):
     ext = rpath[rpath.rfind("."):].lower() if "." in rpath else ""
     is_js, is_py, is_sql = ext in _JS_EXTS, ext == ".py", ext == ".sql"
     is_go = ext == ".go" and not rpath.endswith("_test.go")
+    is_java = ext in (".java", ".kt") and not re.search(r"(?:^|/)src/\w*[tT]est/", rpath)
+    prefix = ""  # path of the Spring controller the current method belongs to
     fs_route = _route_path(rpath) if is_js else None
     first = next((l for l in lines if l.strip() and not _comment(l)), "")
     actions_file = is_js and bool(_USE_SERVER.match(first))
     edge_fn = re.search(r"(?:^|/)supabase/functions/([^/]+)/index\.[jt]s$", rpath)
     pages_fn = _pages_path(rpath) if is_js else None
+    routers = sorted(set(_JS_ROUTER.findall(text))) if is_js else []
+    named_route = re.compile(r"\b(?:%s)\.(get|post|put|patch|delete|all|head|options)\s*\(\s*['\"`]([^'\"`]*)"
+                             % "|".join(routers)) if routers else _JS_ROUTE
     worker = _WORKER.search(text) if is_js else None
     if worker:
         m = _WORKER_FETCH.search(text, worker.end() - 1)
@@ -108,7 +140,7 @@ def discover(rpath, text):
         if _comment(line):
             continue
         if is_js:
-            m = _JS_ROUTE.search(line)
+            m = _JS_ROUTE.search(line) or named_route.search(line)
             if m:
                 label = "%s %s" % (m.group(1).upper(), m.group(2))
                 add(_kind(label), i, label)
@@ -133,6 +165,8 @@ def discover(rpath, text):
             m = _IPC.search(line)
             if m:
                 add("rpc", i, "ipc %s" % m.group(1))
+            if _JS_LINK.search(line):
+                add("other", i, "app link")
             m = _TRPC.match(line)
             if m:
                 add("rpc", i, "procedure %s" % m.group(1))
@@ -163,6 +197,20 @@ def discover(rpath, text):
             if m:
                 label = "%s %s" % ((m.group(1) or "any").upper(), m.group(2))
                 add(_kind(label), i, label)
+        elif is_java:
+            m = _java_mapping(lines, i)
+            if m and m[2]:
+                prefix = m[1]
+            elif m:
+                label = "%s /%s" % (m[0], "/".join(p.strip("/") for p in (prefix, m[1]) if p.strip("/")))
+                add(_kind(label), i, label)
+            m = _JAVA_JOB.match(line)
+            if m:
+                name = next((d.group(1) for d in map(_JAVA_FN.search, lines[i + 1:i + 6]) if d), "")
+                add("job", i, "%s %s" % (m.group(1), name))
+        elif ext == ".dart":
+            if _DART_LINK.search(line):
+                add("other", i, "app link")
         elif is_sql:
             m = _SQL_FN.search(line)
             if m:

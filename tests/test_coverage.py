@@ -18,6 +18,10 @@ def labels(rpath, text):
 
 
 class DiscoverTest(unittest.TestCase):
+    def test_a_router_can_have_any_name(self):
+        js = 'const tickets = Router();\ntickets.get("/:id", show);\nconst log = createLog();\nlog.get("/x");\n'
+        self.assertEqual([e["label"] for e in coverage.discover("src/tickets.js", js)], ["GET /:id"])
+
     def test_express_routes(self):
         text = "router.get('/a', h)\n// app.post('/x', h)\napp.post(\"/b\", auth, h)\n"
         self.assertEqual(labels("src/r.js", text), [("route", 1, "GET /a"), ("route", 3, "POST /b")])

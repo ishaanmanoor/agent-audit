@@ -7,7 +7,7 @@ import unittest
 from pack_fixture import ROOT, SEMGREP, assert_neutral, assert_recon_loads, score_scanner
 
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "core-logic-app")
-CHECKS = ("core.abuse.replay-encoding", "core.authz.path-block-list", "core.abuse.missing-rate-limit",
+CHECKS = ("core.authz.spec-mismatch", "core.abuse.replay-encoding", "core.authz.path-block-list", "core.abuse.missing-rate-limit",
           "core.abuse.rate-limit-address-key")
 
 
