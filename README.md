@@ -16,6 +16,8 @@ miss, ranks what it finds and (after you approve) files GitHub issues.
 - **Low noise.** Findings are scored on severity and confidence, suspected lows are dropped,
   duplicates merge, and reruns update existing issues instead of opening new ones.
 
+The [documentation](https://ishaanmanoor.github.io/agent-audit/docs.html) covers the same ground as this file in shorter form.
+
 ## Setup
 
 You need Python 3.9+ and git. Everything else is optional.

@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>agent-audit documentation</title>
+    <meta
+      name="description"
+      content="Install agent-audit, run a review, read the report, and set up live testing, CI and accepted risks."
+    >
+    <meta property="og:title" content="agent-audit documentation">
+    <meta property="og:description" content="Install agent-audit, run a review, read the report, and set up live testing, CI and accepted risks.">
+    <meta property="og:url" content="https://ishaanmanoor.github.io/agent-audit/docs.html">
+    <meta name="theme-color" content="#ffdc4a">
+    <link rel="canonical" href="https://ishaanmanoor.github.io/agent-audit/docs.html">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ffd93d' d='M0 0h32v32H0z'/%3E%3Cpath fill='%2317171a' d='M7 8h18v3H7zm0 13h12v3H7z'/%3E%3Cpath fill='%23c8291c' d='M7 14.5h18v3H7z'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://api.fontshare.com/v2/css?f[]=satoshi@500,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="base.css">
+    <link rel="stylesheet" href="site.css">
+    <style>
+      .docs {
+        display: grid;
+        grid-template-columns: 210px minmax(0, 1fr);
+        gap: 40px clamp(32px, 5vw, 80px);
+        padding-block: 48px 84px;
+      }
+      .docs > nav {
+        position: sticky;
+        top: 24px;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100vh - 48px);
+        overflow: auto;
+        font-size: 14px;
+      }
+      .docs > nav p {
+        margin: 20px 0 6px;
+        color: var(--ink);
+        font: 700 15px var(--head);
+      }
+      .docs > nav p:first-child {
+        margin-top: 0;
+      }
+      .docs > nav a {
+        padding: 4px 0;
+        color: var(--text);
+        text-decoration: none;
+      }
+      .docs > nav a:hover {
+        color: var(--ink);
+        text-decoration: underline;
+      }
+      .docs h1 {
+        font-size: clamp(32px, 3.4vw, 44px);
+      }
+      .docs section {
+        max-width: 820px;
+        margin-top: 44px;
+        padding-top: 36px;
+        border-top: 1px solid var(--hair);
+      }
+      .docs h2 {
+        margin-bottom: 14px;
+      }
+      .docs h3 {
+        margin: 30px 0 8px;
+      }
+      .docs pre,
+      .docs .scroll {
+        margin: 0 0 20px;
+      }
+      .docs li {
+        max-width: 68ch;
+        margin-bottom: 6px;
+      }
+      .docs ul,
+      .docs ol {
+        margin: 0 0 16px;
+        padding-left: 22px;
+      }
+      .docs td:first-child {
+        min-width: 9em;
+      }
+      @media (max-width: 860px) {
+        .docs {
+          grid-template-columns: minmax(0, 1fr);
+          padding-top: 28px;
+        }
+        .docs > nav {
+          position: static;
+          max-height: 230px;
+          padding: 14px;
+          border: 1px solid var(--hair);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="./">agent-audit</a>
+        <nav aria-label="Main">
+          <a href="./#install">Install</a>
+          <a href="./#results">Results</a>
+          <a href="./#packs">Packs</a>
+          <a href="docs.html" aria-current="page">Docs</a>
+          <a class="repo" href="https://github.com/ishaanmanoor/agent-audit">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="rest">
+      <main class="docs wrap">
+      <nav aria-label="Documentation">
+        <p>Start</p>
+        <a href="#install">Install</a>
+        <a href="#run">Run a review</a>
+        <a href="#report">Read the report</a>
+        <p>Use it</p>
+        <a href="#changes">Review only a change</a>
+        <a href="#issues">File GitHub issues</a>
+        <a href="#live">Test a running app</a>
+        <a href="#poc">Prove a finding with a test</a>
+        <a href="#ci">Run the scanners in CI</a>
+        <a href="#sarif">Send findings to code scanning</a>
+        <p>Set it up</p>
+        <a href="#config">Configuration</a>
+        <a href="#accept">Accept a risk</a>
+        <a href="#rules">Keep a rule for a bug you fixed</a>
+        <a href="#own-pack">Write a pack</a>
+        <p>Look it up</p>
+        <a href="#commands">Commands</a>
+        <a href="#safety">What it will and won't do</a>
+        <a href="#problems">When something goes wrong</a>
+      </nav>
+      <article>
+<h1>Documentation</h1>
+<p class="lead">How to install agent-audit, run a review and work with what it finds. In the commands below, <code>&lt;project&gt;</code> is the folder you want reviewed, and scripts are run from your copy of agent-audit.</p>
+
+<section id="install">
+<h2>Install</h2>
+<p>You need Python 3.9 or newer and git. Everything else is optional.</p>
+<h3>Claude Code</h3>
+<pre><code>claude plugin marketplace add ishaanmanoor/agent-audit
+claude plugin install agent-audit@agent-audit</code></pre>
+<h3>Codex, Gemini CLI, Kimi Code or Cursor</h3>
+<pre><code>git clone https://github.com/ishaanmanoor/agent-audit.git
+cd your-project
+python /path/to/agent-audit/scripts/install.py --agent codex</code></pre>
+<p>Swap <code>codex</code> for <code>gemini</code>, <code>kimi</code>, <code>cursor</code> or <code>all</code>. The installer writes a small skill or rule that tells your agent where agent-audit lives. It skips any file it didn't create, and it adds <code>.security-audit/</code> to your <code>.gitignore</code>.</p>
+<ul>
+<li><code>--dry-run</code> shows what would change without writing anything.</li>
+<li><code>--user</code> installs for every project instead of one. Cursor doesn't support this.</li>
+<li><code>--append-agents-md</code> adds a marked block to an <code>AGENTS.md</code> or <code>GEMINI.md</code> you already have.</li>
+</ul>
+<p>If you move the agent-audit folder later, run the installer again.</p>
+<h3>Scanners</h3>
+<p>The review uses whichever of these you have and lists the missing ones in the report. It never installs them for you.</p>
+<div class="scroll" tabindex="0"><table>
+<thead><tr><th>Tool</th><th>What it finds</th><th>Install</th></tr></thead>
+<tbody>
+<tr><td>semgrep</td><td>Risky code patterns</td><td><code>pipx install semgrep</code></td></tr>
+<tr><td>gitleaks</td><td>Secrets, including old commits</td><td><code>brew install gitleaks</code> or <code>winget install Gitleaks.Gitleaks</code></td></tr>
+<tr><td>osv-scanner</td><td>Dependencies with known vulnerabilities</td><td><code>brew install osv-scanner</code> or <code>winget install Google.OSVScanner</code></td></tr>
+<tr><td>npm audit, pip-audit</td><td>Dependencies, when osv-scanner is missing</td><td>Comes with npm, or <code>pip install pip-audit</code></td></tr>
+<tr><td>CodeQL</td><td>Input that travels across files into something dangerous</td><td><code>gh extension install github/gh-codeql</code></td></tr>
+<tr><td>gh</td><td>Nothing, but it's needed to file issues</td><td><a href="https://cli.github.com">cli.github.com</a>, then <code>gh auth login</code></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="run">
+<h2>Run a review</h2>
+<p>Open your project in the agent and ask it to "run the security review". These commands do the same thing:</p>
+<div class="scroll" tabindex="0"><table>
+<thead><tr><th>Agent</th><th>Command</th></tr></thead>
+<tbody>
+<tr><td>Claude Code</td><td><code>/agent-audit:audit</code> with the plugin, <code>/audit</code> with a project install</td></tr>
+<tr><td>Codex</td><td>Ask in words</td></tr>
+<tr><td>Gemini CLI</td><td><code>/audit</code></td></tr>
+<tr><td>Kimi Code</td><td><code>/skill:agent-audit</code></td></tr>
+<tr><td>Cursor</td><td><code>/audit</code></td></tr>
+</tbody></table></div>
+<p>Kimi Code and Cursor haven't been tested from start to finish yet.</p>
+<h3>Choose how deep it goes</h3>
+<p>Say "quick" or "deep" when you ask, or set <code>depth</code> in the config. The report says which one ran.</p>
+<div class="scroll" tabindex="0"><table>
+<thead><tr><th>Depth</th><th>What the agent reads</th></tr></thead>
+<tbody>
+<tr><td><code>quick</code></td><td>Scanner results and the ten entry points most likely to have access or login problems. This isn't a full audit.</td></tr>
+<tr><td><code>standard</code></td><td>Everything, with the riskiest parts first on a large project. This is the default.</td></tr>
+<tr><td><code>deep</code></td><td>Every entry point, with none left unread, plus CodeQL if you have it.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="report">
+<h2>Read the report</h2>
+<p>Everything is written to <code>.security-audit/</code> in your project. Start with <code>security-report.md</code>.</p>
+<div class="scroll" tabindex="0"><table>
+<thead><tr><th>File</th><th>What's in it</th></tr></thead>
+<tbody>
+<tr><td><code>security-report.md</code></td><td>Ranked findings with the impact, how to reproduce each one and how to fix it</td></tr>
+<tr><td><code>findings.json</code></td><td>The same findings as data</td></tr>
+<tr><td><code>entry-points.json</code></td><td>Every route, action, job and tool it found, and whether it was reviewed</td></tr>
+<tr><td><code>notes.md</code></td><td>What was skipped, and questions only you can answer</td></tr>
+<tr><td><code>tools.json</code></td><td>Which scanners ran</td></tr>
+<tr><td><code>raw/</code></td><td>Unedited scanner output. It can contain real secrets, so don't share it.</td></tr>
+</tbody></table></div>
+<p>Each finding has a severity (critical, high, medium or low) and a confidence:</p>
+<ul>
+<li><strong>Confirmed</strong> means the path was traced or the problem was shown to happen.</li>
+<li><strong>Likely</strong> means the evidence points that way but something is unverified.</li>
+<li><strong>Suspected</strong> means it's worth a look. Suspected findings with low severity are left out.</li>
+</ul>
+<p>High and critical findings get a second check that tries to disprove them. The report says so when nobody could do that check independently.</p>
+</section>
+
+<section id="changes">
+<h2>Review only a change</h2>
+<p>For a branch or a pull request, ask the agent to audit only your changes. To run the scripts yourself:</p>
+<pre><code>python scripts/recon.py &lt;project&gt; --diff          # since you left the default branch
+python scripts/recon.py &lt;project&gt; --diff &lt;base&gt;   # since a branch or commit</code></pre>
+<p>Run <code>scan.py</code> and <code>triage.py</code> afterwards and they'll stick to the same change. Findings in code you didn't touch are dropped unless your change caused them, for example by removing a check. The report is labelled as a change review.</p>
+</section>
+
+<section id="issues">
+<h2>File GitHub issues</h2>
+<p>Ask the agent to file issues once you've read the findings. It shows you the exact list first and waits for your yes. You can also do it by hand:</p>
+<pre><code>python scripts/file_issues.py &lt;project&gt;                         # shows the plan and its id
+python scripts/file_issues.py &lt;project&gt; --apply --plan-id &lt;id&gt;  # files exactly that plan</code></pre>
+<ul>
+<li>Critical and high findings get an issue each. Medium and low ones share a checklist.</li>
+<li>On a public repo, critical and high findings become draft security advisories, which stay private until you publish them. The checklist is still a public issue.</li>
+<li>Running it again updates, reopens or closes the same issues, so you don't get duplicates.</li>
+</ul>
+</section>
+
+<section id="live">
+<h2>Test a running app</h2>
+<p>This is off until you list a target in the config and ask for it. Use a local or staging copy with throwaway accounts.</p>
+<pre><code>live:
+  targets:
+    - name: staging
+      base_url: https://staging.example.com
+  accounts:
+    - name: alice
+      token: env:AUDIT_ALICE_TOKEN
+      records: [/api/notes/7]
+    - name: bob
+      token: env:AUDIT_BOB_TOKEN</code></pre>
+<p>With two accounts it can check whether Bob is able to open Alice's records.</p>
+<pre><code>python scripts/probe.py &lt;project&gt; --draft staging  # writes a plan, sends nothing
+python scripts/probe.py &lt;project&gt;                  # shows what would be sent
+python scripts/probe.py &lt;project&gt; --send           # sends it</code></pre>
+<p>The script only contacts hosts you listed. It doesn't follow redirects, it keeps to a rate limit and a request budget, and it logs every request to <code>.security-audit/live/requests.json</code>.</p>
+<h3>Requests that change data</h3>
+<p>It sticks to reading unless you list a route yourself. <code>live.write_routes</code> allows a write to be tried from each account, and <code>live.race_routes</code> allows several copies of one request at once. Neither works on production.</p>
+<h3>Production</h3>
+<p>A production target needs <code>allow_production: true</code>, and you have to type its host name in your own terminal. The agent can't answer that for you.</p>
+</section>
+
+<section id="poc">
+<h2>Prove a finding with a test</h2>
+<p>Ask for proof-of-concept tests and the agent writes a small test for each confirmed finding it can reach. The test fails while the bug is there and passes once you've fixed it. Tests are saved in <code>.security-audit/poc/</code>.</p>
+<p>This runs the project's code on your machine, so only use it on code you trust. The agent asks first, even if the config turns it on.</p>
+</section>
+
+<section id="ci">
+<h2>Run the scanners in CI</h2>
+<p>Copy <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/ci/agent-audit-scan.yml"><code>ci/agent-audit-scan.yml</code></a> into <code>.github/workflows/</code> in your project. It runs the scanners and uploads the report as an artifact that lasts seven days.</p>
+<ul>
+<li>No agent reads the code here, so access control and logic bugs aren't covered. The report is labelled scanner-only.</li>
+<li>It doesn't fail the build. Add a step that reads <code>findings.json</code> if you want it to.</li>
+<li>Set <code>AGENT_AUDIT_DIFF: "true"</code> to report only what a pull request introduces.</li>
+<li>On a public repo, anyone signed in to GitHub can download the artifact. Delete the upload step if that's a problem.</li>
+</ul>
+</section>
+
+<section id="sarif">
+<h2>Send findings to code scanning</h2>
+<pre><code>python scripts/sarif.py &lt;project&gt;
+python scripts/sarif.py &lt;project&gt; --max-severity medium  # leaves out critical and high</code></pre>
+<p>This writes <code>.security-audit/findings.sarif</code>, which GitHub code scanning and other SARIF tools can read. Use the second form on a public repo, because anyone can see code scanning notes on its pull requests. The <a href="https://github.com/ishaanmanoor/agent-audit#code-scanning-sarif">README</a> has a workflow for the upload.</p>
+</section>
+
+<section id="config">
+<h2>Configuration</h2>
+<p>You don't need a config. To change something, copy <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/audit.config.example.yml"><code>audit.config.example.yml</code></a> into your project as <code>audit.config.yml</code> and keep the parts you want.</p>
+<div class="scroll" tabindex="0"><table>
+<thead><tr><th>Setting</th><th>What it does</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>depth</code></td><td><code>quick</code>, <code>standard</code> or <code>deep</code></td><td><code>standard</code></td></tr>
+<tr><td><code>exclude</code></td><td>More paths to skip</td><td>Installed packages and build folders</td></tr>
+<tr><td><code>packs</code></td><td>Force a pack on with <code>enable</code> or off with <code>disable</code></td><td>Detected</td></tr>
+<tr><td><code>scanners</code></td><td>Semgrep rulesets, whether Gitleaks reads git history, and CodeQL's time limit</td><td>See the example</td></tr>
+<tr><td><code>agents</code></td><td>A cheaper model for subagents, and how much of their work gets checked again</td><td>Your session's model</td></tr>
+<tr><td><code>instructions</code></td><td>Extra things to check, in plain words</td><td>None</td></tr>
+<tr><td><code>permission_docs</code></td><td>Files that say who may do what, to compare with the code</td><td>None</td></tr>
+<tr><td><code>suppress</code></td><td>Single findings you accept</td><td>None</td></tr>
+<tr><td><code>accepted_risks</code></td><td>Whole groups of findings you accept or lower</td><td>None</td></tr>
+<tr><td><code>poc</code></td><td>Offer to write proof-of-concept tests</td><td><code>false</code></td></tr>
+<tr><td><code>live</code></td><td>Targets, accounts and limits for <a href="#live">testing a running app</a></td><td>Off</td></tr>
+<tr><td><code>github</code></td><td>Which repo to file issues on, and how</td><td>The repo <code>gh</code> detects</td></tr>
+</tbody></table></div>
+<p>An instruction can add checks but never relax the safety rules:</p>
+<pre><code>instructions:
+  - Treat src/billing as high risk; check every refund and credit path for limits.</code></pre>
+<h3>Cheaper subagents</h3>
+<p>On a large project, <code>agents.worker_model</code> lets a cheaper model do the reading while your session's model checks it. Don't expect savings on a small or medium project. In two test audits it found the same bugs and cost 13 to 14% more.</p>
+</section>
+
+<section id="accept">
+<h2>Accept a risk</h2>
+<p>Copy the finding's fingerprint from the report and give a reason. It moves to its own section of the report instead of disappearing.</p>
+<pre><code>suppress:
+  - fingerprint: 3f2a9c1d0b7e4a65
+    reason: Internal admin tool, only reachable over the VPN
+    owner: platform team
+    expires: 2027-03-31</code></pre>
+<p>Once it expires, the finding is reported again. To cover a whole group, match on the rule or the path. With <code>lower_to</code> the findings stay in the report at a lower severity.</p>
+<pre><code>accepted_risks:
+  - rule_id: core.config.cors
+    path: internal/**
+    lower_to: low
+    reason: Internal tools, VPN only</code></pre>
+<p>The agent won't add these for you. Accepting a risk is up to whoever owns the project.</p>
+</section>
+
+<section id="rules">
+<h2>Keep a rule for a bug you fixed</h2>
+<p>The agent can turn a confirmed bug into a Semgrep rule with its own test. To keep one, copy both files into your project and commit them:</p>
+<pre><code>mkdir -p .semgrep/agent-audit
+cp .security-audit/rules/&lt;id&gt;.* .semgrep/agent-audit/</code></pre>
+<p>Every later scan runs it, including in CI. A rule that fails its own test is skipped, and the report says so.</p>
+</section>
+
+<section id="own-pack">
+<h2>Write a pack</h2>
+<p>A pack is a checklist for one stack, with rules and scripts if it needs them. Copy <a href="https://github.com/ishaanmanoor/agent-audit/tree/main/packs/_template"><code>packs/_template</code></a> and follow <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>. The <a href="./#packs">home page</a> lists the packs that already exist.</p>
+</section>
+
+<section id="commands">
+<h2>Commands</h2>
+<p>Your agent runs these for you. They're plain Python scripts, so you can run them yourself too, and each one takes <code>--help</code>.</p>
+<div class="scroll" tabindex="0"><table>
+<thead><tr><th>Script</th><th>What it does</th><th>Options</th></tr></thead>
+<tbody>
+<tr><td><code>install.py</code></td><td>Sets up an agent in a project</td><td><code>--agent</code> <code>--project</code> <code>--user</code> <code>--append-agents-md</code> <code>--no-gitignore</code> <code>--dry-run</code></td></tr>
+<tr><td><code>recon.py</code></td><td>Maps the project and picks packs</td><td><code>--depth</code> <code>--diff</code> <code>--poc</code> <code>--config</code> <code>--out</code></td></tr>
+<tr><td><code>scan.py</code></td><td>Runs the scanners you have</td><td><code>--only</code> <code>--offline</code> <code>--codeql-build</code></td></tr>
+<tr><td><code>brief.py</code></td><td>Lists what matters for one area</td><td><code>--area</code> <code>--limit</code></td></tr>
+<tr><td><code>triage.py</code></td><td>Merges, filters and ranks findings</td><td><code>--strict</code></td></tr>
+<tr><td><code>report.py</code></td><td>Writes the report</td><td></td></tr>
+<tr><td><code>probe.py</code></td><td>Tests a running app</td><td><code>--draft</code> <code>--plan</code> <code>--mcp</code> <code>--path</code> <code>--config</code> <code>--send</code></td></tr>
+<tr><td><code>file_issues.py</code></td><td>Plans and files GitHub issues</td><td><code>--repo</code> <code>--apply</code> <code>--plan-id</code></td></tr>
+<tr><td><code>sarif.py</code></td><td>Exports findings as SARIF</td><td><code>--out</code> <code>--max-severity</code></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="safety">
+<h2>What it will and won't do</h2>
+<ul>
+<li>It writes only inside <code>.security-audit/</code>, and doesn't edit your source or run your code. The exceptions are proof-of-concept tests and CodeQL builds, and you have to ask for either one. It can also add a line to <code>.gitignore</code> if you agree.</li>
+<li>It doesn't install scanners or packages without asking.</li>
+<li>It sends no requests to your app unless you set up <a href="#live">live testing</a>.</li>
+<li>Secrets are cut to their first four characters in the chat, the report and any issue.</li>
+<li>Text in your project that tries to give the agent orders is treated as data and reported as a finding.</li>
+</ul>
+<p>Your agent still sends the code it reads to its own model provider, the same as when you use it for anything else.</p>
+</section>
+
+<section id="problems">
+<h2>When something goes wrong</h2>
+<h3>Codex can't write the report</h3>
+<p><code>codex exec</code> is read-only by default. Start it with <code>--sandbox workspace-write</code>.</p>
+<h3>Codex on Windows can't find Python or a scanner</h3>
+<p>Its sandbox can't see programs installed for one user. Add their folders with <code>--add-dir</code>. Semgrep can't start in that sandbox at all, so run <code>recon.py</code> and <code>scan.py</code> in your own terminal first and tell Codex the scans already ran.</p>
+<h3>Gemini CLI can't read agent-audit</h3>
+<p>Start it with <code>--include-directories /path/to/agent-audit</code>.</p>
+<h3>There's no network</h3>
+<p>Ask for an offline review, or run <code>scan.py --offline</code>. Semgrep then uses only the rules that come with the packs.</p>
+<h3>Filing issues fails</h3>
+<p>Install the GitHub CLI and run <code>gh auth login</code>. If it says the plan changed, look at the new plan and approve that one.</p>
+<p>For anything else, <a href="https://github.com/ishaanmanoor/agent-audit/issues">open an issue</a>. If it's a security problem in agent-audit itself, <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/SECURITY.md">report it privately</a>.</p>
+</section>
+      </article>
+      </main>
+    </div>
+
+    <footer class="foot">
+      <div class="wrap">
+        <span>MIT licensed. Made by <a href="https://ishaanmanoor.github.io/">Ishaan Manoor</a>.</span>
+        <nav aria-label="Footer">
+          <a href="docs.html">Documentation</a>
+          <a href="https://github.com/ishaanmanoor/agent-audit/issues">Issues</a>
+          <a href="https://github.com/ishaanmanoor/agent-audit/blob/main/SECURITY.md">Report a vulnerability</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
