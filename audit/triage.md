@@ -94,6 +94,8 @@ is not proof of a fix. For each one:
   means the fix is partial.
 - Check whether the code moved: the same bug in a renamed file or function is still the bug.
 
+If `.security-audit/previous/poc/` has a test for it, run that too, as `poc.md` describes.
+
 Record the result in `verdicts.json` against the previous finding's fingerprint, then re-run
 triage:
 

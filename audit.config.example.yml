@@ -63,6 +63,10 @@ instructions: []
 permission_docs: []
 #  - docs/roles.md
 
+# Offer to prove confirmed findings with tests that run this project's code. The agent still asks you
+# first: this file alone never allows it. `recon.py --poc` asks for it directly.
+poc: false
+
 # Live testing (phase 4). Leave empty to skip.
 live:
   targets: []

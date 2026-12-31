@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from lib.findings import validate  # noqa: E402
 
 BUDGETS = {"AUDIT.md": 4500, "audit/worker.md": 3000}  # bytes; every audit, or every subagent, pays for these
-PHASE_FILES = ["recon.md", "diff.md", "review.md", "live.md", "triage.md", "report.md", "issues.md", "worker.md"]
+PHASE_FILES = ["recon.md", "diff.md", "review.md", "live.md", "triage.md", "poc.md", "report.md", "issues.md", "worker.md"]
 
 
 def read(rel):
