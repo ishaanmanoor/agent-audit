@@ -98,6 +98,7 @@ def main():
     ap.add_argument("--fetch-only", action="store_true", help="prepare the app and stop")
     ap.add_argument("--cleanup", action="store_true", help="delete the temp copies after scoring")
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--worker-model", help="passed to run_e2e.py: ask for this model for workers")
     args = ap.parse_args()
     if not args.agent and not args.fetch_only:
         ap.error("--agent is required unless --fetch-only")
@@ -118,6 +119,7 @@ def main():
     expected = shutil.copy(keyfile, keydir)
     cmd = [sys.executable, os.path.join(toolkit, "tests", "run_e2e.py"), "--agent", args.agent, "--project", project,
            "--expected", expected, "--timeout", str(args.timeout)] + (["--cleanup"] if args.cleanup else [])
+    cmd += ["--worker-model", args.worker_model] if args.worker_model else []
     code = subprocess.run(cmd).returncode
     shutil.rmtree(keydir, ignore_errors=True)
     if args.cleanup:
