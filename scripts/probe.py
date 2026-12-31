@@ -5,6 +5,8 @@ Usage:
   python probe.py <project> [--plan FILE] [--send]       run .security-audit/live/plan.json
   python probe.py <project> --mcp TARGET [--path /mcp] [--send]
                                                         check an MCP endpoint without credentials
+  python probe.py <project> --draft TARGET               write plan.json from the routes recon found and the
+                                                        `records` of each test account; sends nothing
 
 Without --send it prints what it would do and sends nothing.
 """
@@ -17,6 +19,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import configure_stdout, eprint, load_config, out_dir, read_json, write_json  # noqa: E402
+from lib import specs  # noqa: E402
+from lib.findings import untrusted  # noqa: E402
 from lib.live import LiveClient, Refused, env_names, evidence, is_production, resolve_env  # noqa: E402
 
 DENIED = {401, 403, 404}
@@ -121,6 +125,67 @@ def compare_probe(client, cfg, item):
     return result, finding
 
 
+def draft(entries, live, target):
+    """Owner comparisons for every account's `records`. Returns (requests, problems, routes with an id and no record).
+
+    A record is the path of something only that account may read, such as /api/notes/7."""
+    routes = []
+    for e in entries:
+        m = re.match(r"(?:([A-Z,]+) )?(/\S*)", e.get("label") or "")
+        if e.get("kind") != "route" or not m or not {"GET", "ANY", "ALL"} & set((m.group(1) or "ANY").split(",")):
+            continue
+        full = [o["op"].split(" ", 1)[1] for o in e.get("spec") or [] if o["op"].startswith("GET ")]
+        routes.append((e, [specs.segments(p) for p in full or [m.group(2)]], bool(full)))
+
+    def match(path):
+        """The one route that serves path. Literal segments beat parameters, and longer routes beat shorter ones."""
+        parts, best = tuple(s for s in path.split("?")[0].strip("/").split("/") if s), {}
+        for i, (_, shapes, exact) in enumerate(routes):
+            for shape in shapes:
+                tail = parts[len(parts) - len(shape):] if len(shape) <= len(parts) else ()
+                literal = sum(s != "{}" for s in shape)
+                # a route seen without its mount prefix needs a literal part, or "/:id" would match everything
+                if len(tail) == len(shape) and all(s in ("{}", t) for s, t in zip(shape, tail)) and (
+                        len(shape) == len(parts) or literal and not exact):
+                    best.setdefault((len(shape), literal), set()).add(i)
+        top = best[max(best)] if best else ()
+        return next(iter(top)) if len(top) == 1 else None
+
+    requests, problems, used = [], [], set()
+    for account in live.get("accounts") or []:
+        for path in account.get("records") or []:
+            path = str(path)
+            i = match(path) if path.startswith("/") else None
+            if i is None:
+                problems.append("%s: %s matches no single GET route recon found; add it to the plan by hand" % (
+                    account.get("name"), path))
+                continue
+            used.add(i)
+            e = routes[i][0]
+            requests.append({"id": "C%d" % (len(requests) + 1), "target": target, "path": path, "owner": account.get("name"),
+                             "location": {"path": e["path"], "start_line": e["line"], "symbol": e["label"]}})
+    return requests, problems, [e for i, (e, shapes, _) in enumerate(routes) if i not in used and any("{}" in s for s in shapes)]
+
+
+def write_draft(project, live, target, plan_path):
+    if target not in [t.get("name") for t in live.get("targets") or []]:
+        raise Refused("target %r is not in live.targets" % target)
+    if os.path.exists(plan_path):
+        raise Refused("%s already exists; move it away first" % plan_path)
+    recon = read_json(os.path.join(project, ".security-audit", "recon.json"))
+    if not recon:
+        raise Refused("no recon.json; run recon.py first")
+    requests, problems, untested = draft(recon.get("entries") or [], live, target)
+    for problem in problems:
+        eprint("NO ROUTE %s" % untrusted(problem, 200))
+    for e in untested:
+        print("no record for: %s  [%s:%s]" % (untrusted(e["label"]), e["path"], e["line"]))
+    if not requests:
+        raise Refused("nothing to compare; list paths under `records` for a test account in audit.config.yml")
+    write_json(plan_path, {"requests": requests})
+    print("Wrote %d comparisons to %s. Nothing was sent. Check it, then do the dry run." % (len(requests), plan_path))
+
+
 def run_plan(project, cfg, plan, send):
     client = LiveClient(project, cfg)
     items = plan.get("requests") or []
@@ -208,6 +273,7 @@ def main():
     ap.add_argument("project")
     ap.add_argument("--plan")
     ap.add_argument("--mcp", metavar="TARGET")
+    ap.add_argument("--draft", metavar="TARGET", help="write a plan of cross-user reads; sends nothing")
     ap.add_argument("--path", default="/mcp")
     ap.add_argument("--config")
     ap.add_argument("--send", action="store_true", help="actually send requests")
@@ -226,6 +292,10 @@ def main():
     print("Environment variables read: %s\n" % (", ".join(env_names(cfg)) or "none"))
 
     try:
+        if args.draft:
+            write_draft(project, live, args.draft,
+                        args.plan or os.path.join(out_dir(project, "live"), "plan.json"))
+            return
         if args.mcp:
             results, findings = mcp_probe(project, cfg, args.mcp, args.path, args.send)
         else:

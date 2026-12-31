@@ -139,7 +139,7 @@ def find(texts):
     return out
 
 
-def _segments(path):
+def segments(path):
     """/notes/:id, /notes/{id}, /notes/<int:id> and /notes/[id] all become ("notes", "{}")."""
     return tuple("{}" if s[:1] in (":", "*") or re.search(r"[{<\[]", s) else s
                  for s in path.split("?")[0].strip("/").split("/") if s)
@@ -153,8 +153,8 @@ def link(entries, specs):
         if spec["kind"] == "openapi":
             for o in spec["operations"]:
                 method, _, path = o["op"].partition(" ")
-                full = _segments(path)
-                ops.append((method, full, full[len(_segments(o["base"])):], dict(
+                full = segments(path)
+                ops.append((method, full, full[len(segments(o["base"])):], dict(
                     path=spec["path"], line=o["line"], op=o["op"], requires=o["requires"])))
     if not ops:
         return None
@@ -164,7 +164,7 @@ def link(entries, specs):
         if not m:
             continue
         verbs = set((m.group(1) or "ANY").split(","))
-        route = _segments(m.group(2))
+        route = segments(m.group(2))
         same = [i for i, o in enumerate(ops) if o[0] in verbs or verbs & {"ANY", "ALL"}]
         hits = [i for i in same if route in (ops[i][1], ops[i][2])]
         if not hits:  # a router mounted under a prefix that discovery can't see
