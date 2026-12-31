@@ -63,8 +63,8 @@ on staging, add an item with `copies` (2 to 10): that many identical requests ar
 - Set up the state so that only one copy can legitimately succeed (a balance for one transfer, a fresh
   single-use invite). Use it only where a repeat is refused with a non-2xx status.
 - Two or more 2xx replies make the finding `likely`. Check the effect with a `GET` (balance,
-  membership count), and only then mark it `confirmed` in `verdicts.json`. One success does not prove
-  the code is safe: the copies may not have overlapped.
+  membership count), and only then mark it `confirmed` in `verdicts.json`. One success is `not-shown`, which
+  does not prove the code is safe: the copies may not have overlapped. Don't dismiss the finding because of it.
 - This is not load testing. Don't repeat a probe to force a result.
 
 What the scripts enforce, so you don't have to:
