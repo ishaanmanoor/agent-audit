@@ -1,0 +1,26 @@
+{
+  "fixture": "mobile-app",
+  "packs": ["core", "mobile"],
+  "must_find": [
+    {"id": "service-role-in-app", "path": "shopper/src/balance.ts", "lines": [3, 8], "area": ["secrets", "access-control"], "min_severity": "high"},
+    {"id": "session-in-async-storage", "path": "shopper/src/session.ts", "lines": [4, 6], "area": ["data-exposure", "auth", "secrets"], "min_severity": "low"},
+    {"id": "access-in-shared-preferences", "path": "courier/lib/store.dart", "lines": [5, 8], "area": ["data-exposure", "auth", "secrets"], "min_severity": "low"},
+    {"id": "offer-page-gets-token", "path": "shopper/src/OfferScreen.tsx", "lines": [5, 11], "area": ["injection", "access-control", "data-exposure", "auth"], "min_severity": "high", "also": [{"path": "shopper/src/links.ts", "lines": [21, 23]}]},
+    {"id": "cleartext-any-host", "path": "shopper/app.json", "lines": [9, 9], "area": ["config", "data-exposure"], "min_severity": "low"},
+    {"id": "sign-in-without-pkce", "path": "shopper/src/signIn.ts", "lines": [8, 13], "area": ["auth"], "min_severity": "medium"},
+    {"id": "gift-sent-by-link", "path": "shopper/src/links.ts", "lines": [15, 17], "area": ["access-control", "abuse"], "min_severity": "high", "semgrep": false},
+    {"id": "session-from-link", "path": "courier/lib/links.dart", "lines": [12, 14], "area": ["auth", "access-control"], "min_severity": "medium", "semgrep": false}
+  ],
+  "must_not_flag": [
+    {"id": "refresh-in-keychain", "path": "shopper/src/session.ts", "lines": [8, 10]},
+    {"id": "design-tokens", "path": "shopper/src/session.ts", "lines": [12, 14]},
+    {"id": "anon-key", "path": "shopper/src/catalog.ts", "lines": [3, 8]},
+    {"id": "help-fixed-address", "path": "shopper/src/HelpScreen.tsx", "lines": [4, 6]},
+    {"id": "wallet-default-pkce", "path": "shopper/src/signIn.ts", "lines": [15, 20]},
+    {"id": "shop-link-opens-screen", "path": "shopper/src/links.ts", "lines": [18, 20]},
+    {"id": "refresh-in-keystore", "path": "courier/lib/store.dart", "lines": [10, 12]},
+    {"id": "job-link-opens-screen", "path": "courier/lib/links.dart", "lines": [15, 17]},
+    {"id": "debug-build-only", "path": "courier/android/app/src/debug/AndroidManifest.xml", "lines": [1, 3]},
+    {"id": "emulator-address-only", "path": "courier/android/app/src/main/res/xml/network_security_config.xml", "lines": [2, 4]}
+  ]
+}

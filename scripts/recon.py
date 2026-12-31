@@ -33,6 +33,7 @@ IMPORT_SIGNALS = [
     (re.compile(r"require\(['\"]node:sqlite['\"]\)|from ['\"]node:sqlite['\"]"), ("database", "SQLite")),
     (re.compile(r"\bTURSO_(?:DATABASE_)?(?:URL|TOKEN|AUTH_TOKEN)\b|\blibsql://"), ("database", "libSQL/Turso")),
     (re.compile(r"^import\s+org\.springframework\.", re.M), ("framework", "Spring")),
+    (re.compile(r"^\s+sdk:\s*flutter\s*$|^import 'package:flutter/", re.M), ("framework", "Flutter")),
 ]
 
 DEP_SIGNALS = {
@@ -52,6 +53,7 @@ DEP_SIGNALS = {
     "@neondatabase/serverless": ("database", "Neon"), "@planetscale/database": ("database", "PlanetScale"),
     "mongodb": ("database", "MongoDB"), "mongoose": ("database", "MongoDB"), "prisma": ("database", "Prisma"),
     "@prisma/client": ("database", "Prisma"), "drizzle-orm": ("database", "Drizzle"),
+    "react-native": ("framework", "React Native"), "expo": ("framework", "Expo"),
     "electron": ("framework", "Electron"), "@tursodatabase/serverless": ("database", "libSQL/Turso"),
     "@libsql/client": ("database", "libSQL/Turso"), "sqlalchemy": ("database", "SQLAlchemy"),
     "redis": ("database", "Redis"), "ioredis": ("database", "Redis"), "firebase": ("database", "Firebase"),

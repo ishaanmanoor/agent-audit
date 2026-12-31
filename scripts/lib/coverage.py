@@ -40,6 +40,9 @@ _PAGES_FN = re.compile(r"\bexport\s+(?:(?:async\s+)?function\s*\*?\s*|(?:const|l
 _WORKER = re.compile(r"^[ \t]*export\s+default\s*\{", re.M)
 _WORKER_FETCH = re.compile(r"(?:^|[{,])[ \t]*(?:async\s+)?fetch\s*(?:\([^)]*\)\s*(?::[^{;]{1,80})?\{|[:,}])", re.M)
 _IPC = re.compile(r"\bipcMain\.(?:handle|handleOnce|on|once)\s*\(\s*['\"`]?([\w:./-]+)")
+# a link that opens a mobile app: any page or app can send one
+_JS_LINK = re.compile(r"\bLinking\.(?:addEventListener|getInitialURL)\s*\(|\buse(?:Linking)?URL\s*\(\s*\)")
+_DART_LINK = re.compile(r"\b(?:uriLinkStream|allUriLinkStream|linkStream|getInitialLink|getInitialUri)\b")
 _JS_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
 # the path must start with "/", which leaves out r.Header.Get("Accept") and http.Get("https://...")
 _GO_ROUTE = re.compile(r"\b\w+\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Get|Post|Put|Patch|Delete|Head|Options|All)"
@@ -157,6 +160,8 @@ def discover(rpath, text):
             m = _IPC.search(line)
             if m:
                 add("rpc", i, "ipc %s" % m.group(1))
+            if _JS_LINK.search(line):
+                add("other", i, "app link")
             m = _TRPC.match(line)
             if m:
                 add("rpc", i, "procedure %s" % m.group(1))
@@ -198,6 +203,9 @@ def discover(rpath, text):
             if m:
                 name = next((d.group(1) for d in map(_JAVA_FN.search, lines[i + 1:i + 6]) if d), "")
                 add("job", i, "%s %s" % (m.group(1), name))
+        elif ext == ".dart":
+            if _DART_LINK.search(line):
+                add("other", i, "app link")
         elif is_sql:
             m = _SQL_FN.search(line)
             if m:

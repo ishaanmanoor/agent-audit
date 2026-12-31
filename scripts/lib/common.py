@@ -17,7 +17,7 @@ DEFAULT_EXCLUDES = [
 
 SOURCE_EXTS = {
     ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".go", ".rb", ".php", ".java", ".kt",
-    ".cs", ".rs", ".swift", ".sql", ".vue", ".svelte", ".astro", ".toml", ".json", ".yml",
+    ".cs", ".rs", ".swift", ".dart", ".sql", ".vue", ".svelte", ".astro", ".toml", ".json", ".yml",
     ".yaml", ".env", ".html", ".sh", ".tf", ".graphql", ".prisma",
 }
 
