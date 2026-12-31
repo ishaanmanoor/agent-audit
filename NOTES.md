@@ -162,7 +162,7 @@ Claude Code (Opus 5.6), Windows, Semgrep 1.189.0, no Gitleaks. One run per row, 
   half as much again on the small fixture and nearly twice as much on the other.
 - The runs with the pass also start without the user's own MCP servers (`--strict-mcp-config`), which the two
   standard runs without it had loaded. That makes the pass look slightly cheaper than it is.
-- Quick found everything because node-web-app is small: ten entry points per area cover most of it. Don't read that
+- Quick found everything because node-web-app is small: that run still reviewed all 20 entry points. Don't read it
   as quick being as good on a real project. Deep and standard do the same work at this size.
 - Not measured: Codex and Gemini, which are not installed here.
 
