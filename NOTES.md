@@ -169,6 +169,24 @@ Claude Code (Opus 5.6), Windows, Semgrep 1.189.0, no Gitleaks. One run per row, 
 First runs of three newer fixtures, standard depth, no subagents: spec-app 1/1 ($1.23), java-spring-app 8/8 ($1.48),
 mobile-app 8/8 ($1.56), no decoys flagged in any.
 
+## Worker models (2026-12-30)
+
+node-web-app, Claude Code, one run each. The lead is Opus 5.6; both runs use the verification subagents, which run on
+the lead's model.
+
+| Workers | Required | Decoys | Lead model output | Lead model cache read | Lead model cost | Worker cost | Time |
+|---|---|---|---|---|---|---|---|
+| none | 9/9 +1 optional | 0 | 51.8k | 2.20M | $3.31 | - | 4:18 |
+| four, haiku | 9/9 +1 optional | 0 | 41.9k | 2.85M | $3.69 | $0.09 | 6:58 |
+
+- **The target of 40% fewer lead tokens is not met.** Lead output fell by 19%, but the lead read more and cost more.
+- The split itself worked: each worker wrote a valid result file, all nine high and critical findings came from
+  workers, and the lead reviewed all nine.
+- Why it saved nothing: the app is ten small files, the lead read all of them before it started the workers, and nine
+  verification subagents on the lead's model cost the same either way. `audit/review.md` now tells the lead not to read
+  first. That change has not been measured. A project too large to read in one go is what would show a saving.
+- One haiku worker wrote a secret out in full although its brief forbids it. Triage now masks candidate files itself.
+
 ## Open items
 
 - Run Gemini e2e after `gemini` is signed in interactively (0.73 installed; headless still

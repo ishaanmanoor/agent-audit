@@ -171,7 +171,8 @@ files, shells or outbound HTTP, then the rest. Record what you did not cover in 
 
 If your agent supports subagents, you may split phase 3 by area on a large project, and should when recon
 prints a `Workers:` line. You are the lead: you keep the threat model, the split, the bugs that cross areas,
-the final severity and the report. Workers read the code.
+the final severity and the report. Workers read the code. Don't read an area's source before its worker reports:
+your reading comes in steps 4 and 5, and reading everything twice costs more than having no workers.
 
 1. Start one worker per area, several at once, on the `Workers:` model if your agent lets you choose one (see
    `adapters/README.md`), else on your own. Never retry with a different model than the one named. Without
@@ -185,6 +186,7 @@ the final severity and the report. Workers read the code.
    then redo that area yourself. If a worker replied with the object, save it to its result file.
 4. Triage prints `LEAD REVIEW` for each worker finding you must check: every high and critical one, plus a sample
    or all of the rest if `agents.review` asks for it. Read the code, not the worker's summary, and record
-   `confirmed`, `adjust` or `false-positive` in `verdicts.json` with a reason, without `independent`.
+   `confirmed`, `adjust` or `false-positive` in `verdicts.json` with a reason, without `independent`. The
+   independent check in `triage.md` comes on top: add its outcome as a second entry and keep yours.
 5. Workers miss things too. Read two or three entry points per area that a worker marked `reviewed` with no
    finding, the riskiest first. If you find a bug there, redo that area.
