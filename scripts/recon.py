@@ -340,7 +340,7 @@ def summary(r):
         "Languages: %s" % (", ".join("%s (%d)" % kv for kv in r["languages"].items()) or "none detected"),
     ]
     if r.get("depth", "standard") != "standard":
-        lines.append("Depth: %s (see \"Depth\" in AUDIT.md)" % r["depth"])
+        lines.append("Depth: %s (see \"Depth\" in audit/recon.md)" % r["depth"])
     for key in ("frameworks", "databases", "auth", "services", "mcp", "deploy"):
         if r[key]:
             lines.append("%s: %s" % (key.capitalize(), ", ".join(r[key])))

@@ -7,7 +7,7 @@ miss, ranks what it finds and (after you approve) files GitHub issues.
 
 - **No API keys, no hosted service.** It is instructions plus local Python scripts. Your agent
   does the reading on your own plan.
-- **One audit, every agent.** The logic lives in [AUDIT.md](AUDIT.md). Each agent gets a thin
+- **One audit, every agent.** The logic lives in [AUDIT.md](AUDIT.md) and [audit/](audit). Each agent gets a thin
   adapter that points at it.
 - **Stack packs.** A core pack runs everywhere. Packs for Supabase, MCP servers, Node web,
   Python web, and Ruby on Rails load only when their stack is detected.
