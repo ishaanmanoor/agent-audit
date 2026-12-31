@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from lib.live import LiveClient, Refused  # noqa: E402
 import probe  # noqa: E402
 
 
@@ -117,8 +118,12 @@ class CompareTest(unittest.TestCase):
         live["write_routes"] = ["DELETE /open/1", "TRACE /open/1"]
         self.assertEqual(self.probe("/open/2", method="DELETE"), ("refused", []))
         self.assertEqual(self.probe("/open/1", method="TRACE"), ("refused", []))
-        for more in ({"max_requests": 2}, {"production_hosts": ["127.0.0.1"], "allow_production": True},
-                     {"accounts": live["accounts"][:1]}, {"accounts": live["accounts"] + [{"name": "carol"}]}):
+        # someone at the console says yes, and it is still refused
+        client = LiveClient(self.project, {"live": dict(live, production_hosts=["127.0.0.1"], allow_production=True)},
+                            confirm=lambda host: True)
+        with self.assertRaisesRegex(Refused, "staging only"):
+            client.write("local", "DELETE", "/open/1")
+        for more in ({"max_requests": 2}, {"accounts": live["accounts"][:1]}, {"accounts": live["accounts"] + [{"name": "carol"}]}):
             self.cfg = {"live": dict(live, **more)}
             self.assertEqual(self.probe("/open/1", method="DELETE"), ("refused", []), more)
         self.assertEqual(Notes.seen, [])
