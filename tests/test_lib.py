@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -9,7 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from lib import miniyaml  # noqa: E402
 from lib.common import is_excluded, iter_files  # noqa: E402
-from lib.findings import fingerprint, redact, untrusted, validate  # noqa: E402
+from lib.findings import fingerprint, redact, redact_finding, untrusted, validate  # noqa: E402
 
 
 def finding(**kw):
@@ -84,6 +85,26 @@ class RedactTest(unittest.TestCase):
         self.assertIn("eyJh...[redacted]", out)
         self.assertIn("[redacted]", redact('password: "hunter2hunter2"'))
         self.assertEqual(redact("JWT_SECRET=process.env.JWT_SECRET"), "JWT_SECRET=process.env.JWT_SECRET")
+
+    def test_a_fallback_secret_is_masked_everywhere(self):
+        for text in ("const s = process.env.JWT_SECRET || 'dev-value-2031';", "os.environ.get('JWT_SECRET', 'dev-value-2031')",
+                     'os.getenv("API_KEY") or "dev-value-2031"', "ENV.fetch('SECRET_KEY_BASE', \"dev-value-2031\")",
+                     "config.api_key ?? `dev-value-2031`"):
+            out = redact(text + " An attacker signs with dev-value-2031.")
+            self.assertNotIn("value-2031", out)
+            self.assertEqual(redact(out), out)
+        for text in ("('access_token', 'refresh_token')", "password or 'magic link'", "process.env.API_KEY || defaultKey"):
+            self.assertEqual(redact(text), text)
+        finding = redact_finding({"description": "Tokens can be signed with dev-value-2031.",
+                                  "locations": [{"path": "a.js", "snippet": "process.env.JWT_SECRET || 'dev-value-2031'"}]})
+        self.assertEqual(finding["description"], "Tokens can be signed with dev-...[redacted].")
+
+    def test_redaction_is_fast_on_hostile_input(self):
+        start = time.time()
+        for text in ("secret" * 20000, "secret-" * 20000 + "||", "a+" * 50000, "get('" * 20000, "secret || '" * 8000,
+                     "token" + " " * 100000):
+            redact(text)
+        self.assertLess(time.time() - start, 5)
 
     def test_url_creds(self):
         self.assertEqual(redact("postgres://app:s3cretpw@db:5432/x"), "postgres://app:[redacted]@db:5432/x")

@@ -117,6 +117,22 @@ class TriageTest(unittest.TestCase):
         self.assertIn("no guard found", final[0]["evidence"])
         self.assertIn("admin session", final[0]["evidence"])
 
+    def test_a_secret_in_a_candidate_file_does_not_stay_on_disk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agent.json")
+            bad = f(evidence="x.js:3 process.env.JWT_SECRET || 'dev-value-2031'", description="Sign with dev-value-2031.")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump([bad, {"description": "dev-value-2031", "locations": "broken"}], fh)
+            found, invalid = triage.load_candidates(tmp)
+            self.assertEqual((len(found), len(invalid)), (1, 1))
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertNotIn("value-2031", text)
+            self.assertEqual(json.loads(text)[0]["locations"], bad["locations"])
+            before = os.stat(path).st_mtime_ns
+            triage.load_candidates(tmp)
+            self.assertEqual(os.stat(path).st_mtime_ns, before)  # nothing left to mask, so not rewritten
+
     def test_a_candidate_cannot_mark_itself_verified(self):
         final, _ = self.run_triage([f(independently_verified=True)])
         self.assertNotIn("independently_verified", final[0])
