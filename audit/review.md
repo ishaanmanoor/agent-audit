@@ -165,8 +165,26 @@ finding: read the vector again, and change the vector or the severity, whichever
 
 If the project is too big to read fully, prioritise in this order: auth and session code,
 data access for user-owned records, admin and internal routes, anything touching money,
-files, shells or outbound HTTP, then the rest. If your agent supports subagents, you may
-split phase 3 by area; tell each subagent to read `AGENT_AUDIT_ROOT/audit/worker.md` and nothing else from
-the playbook, and give it its area, the `brief.py` output for that area, and the names of the `###` checks to
-read in the loaded PACK.md files instead of the whole files. Merge their
-candidates into `agent.json` and their marks into `coverage.json`. Record what you did not cover in `notes.md`.
+files, shells or outbound HTTP, then the rest. Record what you did not cover in `notes.md`.
+
+## Lead and workers
+
+If your agent supports subagents, you may split phase 3 by area on a large project, and should when recon
+prints a `Workers:` line. You are the lead: you keep the threat model, the split, the bugs that cross areas,
+the final severity and the report. Workers read the code.
+
+1. Start one worker per area, several at once, on the `Workers:` model if your agent lets you choose one (see
+   `adapters/README.md`), else on your own. Never retry with a different model than the one named. Without
+   subagents, do the areas yourself in order.
+2. Tell each worker to read `AGENT_AUDIT_ROOT/audit/worker.md` and nothing else from the playbook. Give it the
+   project path, its area and file list, the `brief.py` output for that area, its result file
+   `.security-audit/candidates/worker-<area>.json`, and the names of the `###` checks to read in the loaded
+   PACK.md files.
+3. Don't copy their results. Triage reads the candidates and the report reads the coverage marks from the worker
+   files. If triage lists one as INVALID, or a worker returned nothing usable, send it back once with the error,
+   then redo that area yourself. If a worker replied with the object, save it to its result file.
+4. Triage prints `LEAD REVIEW` for each worker finding you must check: every high and critical one, plus a sample
+   or all of the rest if `agents.review` asks for it. Read the code, not the worker's summary, and record
+   `confirmed`, `adjust` or `false-positive` in `verdicts.json` with a reason, without `independent`.
+5. Workers miss things too. Read two or three entry points per area that a worker marked `reviewed` with no
+   finding, the riskiest first. If you find a bug there, redo that area.

@@ -27,7 +27,8 @@ from lib import cvss  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, is_excluded,  # noqa: E402
                         load_config, out_dir, read_json, write_json)
 from lib import diff  # noqa: E402
-from lib.findings import fingerprint, redact, redact_finding, redact_tree, untrusted, validate  # noqa: E402
+from lib.findings import (fingerprint, needs_lead_review, redact, redact_finding, redact_tree,  # noqa: E402
+                          untrusted, validate, worker_settings)
 
 NEAR_LINES = 3
 
@@ -46,8 +47,10 @@ def load_candidates(cand_dir):
         if clean != data:  # an agent wrote a secret out in full; don't leave it on disk
             write_json(path, clean)
             data = clean
-        if isinstance(data, dict) and "findings" in data:
-            data = data["findings"]
+        worker = name.startswith("worker-")
+        for key in ("findings", "candidates"):
+            if isinstance(data, dict) and key in data:
+                data = data[key]
         if not isinstance(data, list):
             invalid.append((name, "-", ["expected a JSON array of findings"]))
             continue
@@ -57,6 +60,10 @@ def load_candidates(cand_dir):
                 continue
             f.pop("id", None)
             f.pop("fingerprint", None)
+            f.pop("lead_reviewed", None)
+            f.pop("tier", None)  # from the file name, so a worker can't pass its finding off as the lead's
+            if f.get("source") == "agent" or worker:
+                f["tier"] = "worker" if worker else "lead"
             errs = validate(f) or (cvss.problems(f["cvss"]) if "cvss" in f else [])
             if errs:
                 invalid.append((name, i, errs))
@@ -110,6 +117,8 @@ def merge_into(primary, other):
     if rank(other) < rank(primary):
         primary["severity"] = min(primary["severity"], other["severity"], key=SEVERITIES.index)
         primary["confidence"] = min(primary["confidence"], other["confidence"], key=CONFIDENCES.index)
+    if primary.get("tier") and other.get("tier") == "lead":
+        primary["tier"] = "lead"  # the lead reported the same thing itself
     merged = primary.setdefault("merged_from", [])
     for rid in [other["rule_id"]] + other.get("merged_from", []):
         if rid != primary["rule_id"] and rid not in merged:
@@ -216,6 +225,8 @@ def triage(project, candidates, suppress, verdicts=None, today=None, info=None, 
                 f["confidence"] = v["confidence"]
             if v.get("independent") is True and v["fingerprint"] == f["fingerprint"]:  # a check of this finding
                 f["independently_verified"] = True
+            elif f.get("tier") == "worker" and v["fingerprint"] == f["fingerprint"]:
+                f["lead_reviewed"] = True
             if v.get("reason"):
                 f["evidence"] = ((f.get("evidence") or "") + "\nReview: " + v["reason"]).strip()
 
@@ -397,7 +408,7 @@ def _drop(f, reason):
 def ordered(f):
     keys = ["id", "fingerprint", "rule_id", "title", "severity", "confidence", "area", "pack", "source",
             "tool", "cwe", "locations", "description", "impact", "reproduction", "fix", "evidence",
-            "references", "cvss", "merged_from", "accepted_risk", "independently_verified"]
+            "references", "cvss", "merged_from", "accepted_risk", "independently_verified", "tier", "lead_reviewed"]
     return {k: f[k] for k in keys if k in f}
 
 
@@ -475,6 +486,11 @@ def main():
         if f["severity"] in SEVERITIES[:2] and not f.get("independently_verified"):
             print("VERIFY: %s %s %s is %s and has no independent check" % (f["id"], f["fingerprint"],
                                                                         untrusted(f["title"], 60), f["severity"]))
+    review = worker_settings(cfg)[0]["review"]
+    for f in final:
+        if needs_lead_review(f, review):
+            print("LEAD REVIEW: %s %s %s came from a worker; read the code and give it a verdict" % (
+                f["id"], f["fingerprint"], untrusted(f["title"], 60)))
     for idx, problem in unmatched:
         eprint("VERDICT IGNORED verdicts.json[%s]: %s" % (idx, problem))
     if invalid:

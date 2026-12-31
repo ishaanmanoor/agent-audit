@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import coverage, diff, digest, miniyaml, specs  # noqa: E402
-from lib.findings import redact  # noqa: E402
+from lib.findings import redact, worker_settings  # noqa: E402
 from lib.common import (DEPTHS, OUT_DIRNAME, TOOLKIT_ROOT, check_output_path, configure_stdout, eprint,  # noqa: E402
                         inside, iter_files, load_config, out_dir, read_text, safe_which, write_json, GIT_SAFE_ARGS)
 
@@ -394,6 +394,9 @@ def summary(r):
         lines.append("Permission docs not found in the project: %s" % ", ".join(map(digest.place, r["permission_docs_missing"])))
     if r["instructions"]:
         lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
+    if (r.get("agents") or {}).get("worker_model"):
+        lines.append("Workers: model %s, lead reviews %s (see \"Lead and workers\" in audit/review.md)" % (
+            r["agents"]["worker_model"], r["agents"]["review"]))
     if r.get("poc"):
         lines.append("PoC tests: %s (see audit/poc.md)" % (
             "requested" if r["poc"] == "requested" else "the config offers them; ask the user before running any project code"))
@@ -430,6 +433,9 @@ def main():
     fresh_run(project)
     result = run(project, cfg, changes)
     result["depth"] = depth
+    result["agents"], problems = worker_settings(cfg)
+    for problem in problems:
+        eprint(problem)
     # the config comes from the project, so it can suggest running the project's code but not allow it
     result["poc"] = "requested" if args.poc else "offered" if cfg.get("poc") is True else None
     out = args.out or os.path.join(out_dir(project), "recon.json")

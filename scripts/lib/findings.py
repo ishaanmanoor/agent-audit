@@ -122,6 +122,34 @@ def redact(text, known=()):
 REDACT_FIELDS = ("title", "description", "impact", "reproduction", "fix", "evidence")
 
 
+REVIEW_LEVELS = ("high-and-critical", "sample", "all")
+
+
+def worker_settings(cfg):
+    """({"worker_model", "review"}, problems) from `agents:` in the config.
+
+    The config belongs to the audited project, so it can ask for more lead review but never for less than
+    every high and critical finding, and a model name is only ever passed on, never run or looked up."""
+    raw, problems = cfg.get("agents") or {}, []
+    if not isinstance(raw, dict):
+        raw, problems = {}, ["agents must be a mapping"]
+    model, review = raw.get("worker_model"), raw.get("review") or REVIEW_LEVELS[0]
+    if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9][\w.:/@\[\]-]{0,79}", model)):
+        model = None
+        problems.append("agents.worker_model is not a model name; workers use the session model")
+    if review not in REVIEW_LEVELS:
+        review = REVIEW_LEVELS[0]
+        problems.append("agents.review must be one of %s; using %s" % (", ".join(REVIEW_LEVELS), review))
+    return {"worker_model": None if model == "inherit" else model, "review": review}, problems
+
+
+def needs_lead_review(f, review):
+    """True for a worker's finding the lead has to check itself and has not yet."""
+    return f.get("tier") == "worker" and not f.get("lead_reviewed") and (
+        f["severity"] in ("critical", "high") or review == "all"
+        or review == "sample" and int(f["fingerprint"], 16) % 5 == 0)
+
+
 def untrusted(text, limit=70):
     """Quote text that came from the audited project or a scanner for a console summary.
 
