@@ -263,14 +263,16 @@ def tune_registry(f, rule, code):
 
 def local_rules(project, cfg, raw_dir, changes=None):
     """Rules written for this project's own bugs, once each passes its test. None when there are none."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as private:
         ids, bad = localrules.collect(project, tmp)
         if not ids and not bad:
             return None
         exe = which("semgrep")
         if not exe:
             return {"status": "missing", "install": INSTALL_HINTS.get("semgrep", "")}, []
-        bad.update(localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300)[1:]))
+        # Semgrep processes that share a settings file on Windows can lock each other out and drop rules
+        env = dict(os.environ, SEMGREP_SETTINGS_FILE=os.path.join(private, "settings.yml"))
+        bad.update(localrules.failing(tmp, ids, lambda args: run_cmd([exe] + args, tmp, 300, env=env)[1:]))
         good = [rule for rule in ids if rule not in bad]
         status, found = {"status": "ran", "findings": 0}, []
         if good:
