@@ -17,6 +17,7 @@ from .findings import redact
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 RACE_METHODS = {"POST", "PUT", "PATCH"}  # only for routes listed in live.race_routes
+WRITE_METHODS = RACE_METHODS | {"DELETE"}  # only for routes listed in live.write_routes
 MAX_COPIES = 10  # enough to lose a race, too few to be load testing
 # POST bodies that read but never change state
 MCP_READ_RPC = {"initialize", "notifications/initialized", "tools/list", "resources/list", "prompts/list",
@@ -180,6 +181,25 @@ class LiveClient:
         t = self.check_target(target)
         if not self._allowed(method, body):
             raise Refused("%s with this body is not a read-only request" % method)
+        return self._one(t, target, method, path, headers, body, purpose)
+
+    def write(self, target, method, path, headers=None, body=None, purpose=""):
+        """Send one write whose exact "METHOD path" is in live.write_routes, never to production."""
+        method = method.upper()
+        t = self.check_write(target, method, path, "write_routes", WRITE_METHODS)
+        return self._one(t, target, method, path, headers, body, purpose)
+
+    def check_write(self, target, method, path, setting, methods):
+        """Writes change data, so this is narrower than request(): production is refused whatever allow_production says."""
+        t = self.targets.get(target)
+        if t and is_production(t, self.live):
+            raise Refused("target %s looks like production; writes are for staging only" % target)
+        t = self.check_target(target)
+        if method not in methods or "%s %s" % (method, path) not in (self.live.get(setting) or []):
+            raise Refused("%s %s is not in live.%s in audit.config.yml" % (method, path, setting))
+        return t
+
+    def _one(self, t, target, method, path, headers, body, purpose):
         url = self._url(t, path)
         if self.sent >= self.budget:
             raise Refused("request budget of %d used up (live.max_requests)" % self.budget)
@@ -192,16 +212,9 @@ class LiveClient:
     def race(self, target, method, path, copies, headers=None, body=None, purpose=""):
         """Send copies of one write at the same moment. Returns their responses.
 
-        Writes change data, so this is narrower than request(): the exact "METHOD path" must be in
-        live.race_routes, production targets are refused whatever allow_production says, and every
-        copy counts against the request budget."""
+        The exact "METHOD path" must be in live.race_routes, and every copy counts against the request budget."""
         method = method.upper()
-        t = self.targets.get(target)
-        if t and is_production(t, self.live):
-            raise Refused("target %s looks like production; parallel writes are for staging only" % target)
-        t = self.check_target(target)
-        if method not in RACE_METHODS or "%s %s" % (method, path) not in (self.live.get("race_routes") or []):
-            raise Refused("%s %s is not in live.race_routes in audit.config.yml" % (method, path))
+        t = self.check_write(target, method, path, "race_routes", RACE_METHODS)
         if not isinstance(copies, int) or not 2 <= copies <= MAX_COPIES:
             raise Refused("copies must be a number from 2 to %d" % MAX_COPIES)
         url = self._url(t, path)

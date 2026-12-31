@@ -39,13 +39,14 @@ async def app(scope, receive, send):
 '''
 SCHEMA = """
 CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT, display_name TEXT, department TEXT);
-CREATE TABLE expenses (id INTEGER PRIMARY KEY, owner_id INTEGER, amount_cents INTEGER, description TEXT, status TEXT);
+CREATE TABLE expenses (id INTEGER PRIMARY KEY, owner_id INTEGER, amount_cents INTEGER, description TEXT, status TEXT,
+                       approved_by INTEGER);
 CREATE TABLE invites (token TEXT, team_id INTEGER, created_by INTEGER, used_at TEXT);
 CREATE TABLE team_members (team_id INTEGER, user_id INTEGER);
 CREATE TABLE guest_passes (token TEXT, used_at TEXT, used_by INTEGER);
 INSERT INTO invites VALUES ('invite-1', 1, 3, NULL);
 INSERT INTO guest_passes VALUES ('pass-1', NULL, NULL);
-INSERT INTO expenses VALUES (7, 1, 4200, 'taxi to the airport', 'pending');
+INSERT INTO expenses VALUES (7, 1, 4200, 'taxi to the airport', 'pending', NULL);
 """
 CONFIG = """live:
   targets:
@@ -56,6 +57,7 @@ CONFIG = """live:
   allow_production: %(allow)s
   production_hosts: [%(hosts)s]
   race_routes: [%(race)s]
+  write_routes: [%(write)s]
   accounts:
     - name: alice
       token: env:AUDIT_ALICE_TOKEN
@@ -121,9 +123,9 @@ class Staging:
         with open(os.path.join(self.dir, *rel.split("/")), "w", encoding="utf-8") as fh:
             fh.write(text)
 
-    def config(self, name="staging", rate=50, budget=50, allow="false", hosts="", race=""):
+    def config(self, name="staging", rate=50, budget=50, allow="false", hosts="", race="", write=""):
         self.write("audit.config.yml", CONFIG % dict(name=name, url=self.url, rate=rate, budget=budget, allow=allow,
-                                                     hosts=hosts, race=race))
+                                                     hosts=hosts, race=race, write=write))
 
     def hits(self):
         with open(os.path.join(self.dir, "hits.jsonl"), encoding="utf-8") as fh:
@@ -205,6 +207,28 @@ def run(app):
     yield "an invite used several times is reported", "vulnerable" in out and len(seen) == 5 and joined > 1, "%s\njoined %d" % (out, joined)
     out, seen = app.probe(copies(redeem), "--send")
     yield "a pass that works once is not reported", "not-shown" in out and "1 of 5" in out and len(seen) == 5, out
+
+    def replay(method, path, owner):
+        return [item(path, method, owner=owner)]
+
+    expenses = "SELECT COUNT(*) FROM expenses WHERE id = 7 AND status = 'pending'"
+    delete, approve = replay("DELETE", "/expenses/7", "alice"), replay("POST", "/expenses/7/approve", "manager")
+    app.config(race='"DELETE /expenses/7"')
+    out, seen = app.probe(delete, "--send")
+    yield "a write that is not listed is refused", "not in live.write_routes" in out and not seen, out
+    listed = '"DELETE /expenses/7", "POST /expenses/7/approve", "POST %s"' % join
+    app.config(write=listed, hosts="127.0.0.1", allow="true")
+    out, seen = app.probe(delete, "--send")
+    yield "a write to a production host is refused", "staging only" in out and not seen, out
+    app.config(write=listed)
+    out, seen = app.probe(delete)
+    yield "a dry run of a write sends nothing", "then alice" in out and not seen and app.count(expenses) == 1, out
+    out, seen = app.probe(delete, "--send")
+    yield "a delete limited to the owner is not reported", "protected" in out and len(seen) == 4 and not app.count(expenses), out
+    out, seen = app.probe(approve, "--send")
+    yield "an approval limited to managers is not reported", "protected" in out and len(seen) == 4, out
+    out, seen = app.probe(replay("POST", join, "alice"), "--send")
+    yield "a write that works for other accounts is reported", "vulnerable" in out and len(seen) == 4, out
 
     app.config(budget=3)
     out, seen = app.probe([item("/health")] * 5, "--send")

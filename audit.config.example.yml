@@ -89,6 +89,8 @@ live:
   # Race-condition probes: writes that may be sent as parallel copies, matched exactly. They change
   # data, so list staging routes with test accounts only. Never allowed on production targets.
   race_routes: []            # e.g. ["POST /api/wallet/transfer"]
+  # Cross-user writes: sent once per test account and once signed out, matched exactly. Same limits as above.
+  write_routes: []           # e.g. ["DELETE /api/notes/7"]
 
   # Test accounts for cross-user checks. Use throwaway accounts on staging only.
   # Values can be literal or env:AUDIT_NAME to read an AUDIT_* environment variable.

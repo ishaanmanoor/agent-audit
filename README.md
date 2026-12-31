@@ -208,11 +208,12 @@ python packs/supabase/checks/rls_probe.py <project> --send           # Supabase 
 ```
 
 With two or more test accounts, a plan item with an `owner` reads that account's record as every other account and
-anonymously, and reports replies that match. `--draft` writes those items for you and names the routes no record covers.
+anonymously, and reports replies that match. With a `method` such as `DELETE` it does the same for a write you list in
+`live.write_routes`, on staging only, with the owner last. `--draft` writes those items for you and names the routes no record covers.
 
 The scripts only contact hosts in `live.targets`, never follow redirects, send only
-`GET`/`HEAD`/`OPTIONS` (plus MCP list calls, Supabase sign-in, and parallel copies of a write you list in
-`live.race_routes`, on staging only), apply the rate limit and
+`GET`/`HEAD`/`OPTIONS` (plus MCP list calls, Supabase sign-in, and on staging only the writes you list in
+`live.write_routes` or `live.race_routes`), apply the rate limit and
 request budget, and log every request to `.security-audit/live/requests.json`. A production
 target needs `allow_production: true` and you typing its host name at the console.
 
