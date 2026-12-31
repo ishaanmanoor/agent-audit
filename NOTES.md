@@ -122,6 +122,25 @@ before any run, and no rules were changed for these scores.
   was credited to another finding in both apps; both audits also reported it separately.
 - Codex and Gemini have not been run.
 
+## Splitting AUDIT.md (2026-12-30)
+
+AUDIT.md went from 32 KB to under 4 KB; each phase's steps moved, unchanged, to `audit/`. One Claude Code run
+per cell, before and after:
+
+| Fixture | Playbook | Required | Decoys | Cache write | Cache read | Output | Cost |
+|---|---|---|---|---|---|---|---|
+| mcp-server-app | one file | 4/4 | 0 | 127k | 1.12M | 13.6k | $1.51 |
+| mcp-server-app | split | 4/4 | 0 | 118k | 0.90M | 11.0k | $1.35 |
+| node-web-app | one file | 9/9 +1 optional | 0 | 136k | 1.14M | 17.0k | $1.66 |
+| node-web-app | split | 9/9 +1 optional | 0 | 141k | 1.38M | 20.8k | $1.82 |
+
+- No bugs lost and no decoys flagged. Cost went down on one fixture and up on the other, so a single agent that
+  runs every phase saves nothing measurable: it still reads most of the text, and run-to-run noise is larger.
+- The mcp-server-app transcript shows the agent reading recon, review, triage and report as each phase started,
+  and not the live, diff or issues files.
+- The saving is for subagents, which read `audit/worker.md` (under 3 KB) instead of all of it. Neither fixture is
+  large enough for the agent to have used subagents, so that is not measured.
+
 ## Open items
 
 - Run Gemini e2e after `gemini` is signed in interactively (0.73 installed; headless still
