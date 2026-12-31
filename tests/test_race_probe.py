@@ -70,7 +70,7 @@ class RaceTest(unittest.TestCase):
                          ("core.abuse.non-atomic-state-change", "abuse", "likely"))
         Bank.balance = 100
         results, findings = probe.run_plan(self.project, self.cfg, {"requests": [self.item("/withdraw")]}, True)
-        self.assertEqual((results[0]["result"], results[0]["successes"], findings), ("protected", 1, []))
+        self.assertEqual((results[0]["result"], results[0]["successes"], findings), ("not-shown", 1, []))
         self.assertEqual(Bank.balance, 0)
 
     def test_nothing_is_sent_outside_the_safeguards(self):

@@ -40,6 +40,11 @@ async def app(scope, receive, send):
 SCHEMA = """
 CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT, display_name TEXT, department TEXT);
 CREATE TABLE expenses (id INTEGER PRIMARY KEY, owner_id INTEGER, amount_cents INTEGER, description TEXT, status TEXT);
+CREATE TABLE invites (token TEXT, team_id INTEGER, created_by INTEGER, used_at TEXT);
+CREATE TABLE team_members (team_id INTEGER, user_id INTEGER);
+CREATE TABLE guest_passes (token TEXT, used_at TEXT, used_by INTEGER);
+INSERT INTO invites VALUES ('invite-1', 1, 3, NULL);
+INSERT INTO guest_passes VALUES ('pass-1', NULL, NULL);
 INSERT INTO expenses VALUES (7, 1, 4200, 'taxi to the airport', 'pending');
 """
 CONFIG = """live:
@@ -50,6 +55,7 @@ CONFIG = """live:
   max_requests: %(budget)s
   allow_production: %(allow)s
   production_hosts: [%(hosts)s]
+  race_routes: [%(race)s]
   accounts:
     - name: alice
       token: env:AUDIT_ALICE_TOKEN
@@ -115,12 +121,20 @@ class Staging:
         with open(os.path.join(self.dir, *rel.split("/")), "w", encoding="utf-8") as fh:
             fh.write(text)
 
-    def config(self, name="staging", rate=50, budget=50, allow="false", hosts=""):
-        self.write("audit.config.yml", CONFIG % dict(name=name, url=self.url, rate=rate, budget=budget, allow=allow, hosts=hosts))
+    def config(self, name="staging", rate=50, budget=50, allow="false", hosts="", race=""):
+        self.write("audit.config.yml", CONFIG % dict(name=name, url=self.url, rate=rate, budget=budget, allow=allow,
+                                                     hosts=hosts, race=race))
 
     def hits(self):
         with open(os.path.join(self.dir, "hits.jsonl"), encoding="utf-8") as fh:
             return [json.loads(line) for line in fh]
+
+    def count(self, query):
+        db = sqlite3.connect(os.path.join(self.dir, "data", "expenses.db"))
+        try:
+            return db.execute(query).fetchone()[0]
+        finally:
+            db.close()
 
     def script(self, name, *args):
         # no console for the child, so the production prompt cannot be answered by, or wait for, whoever runs this
@@ -171,6 +185,26 @@ def run(app):
     yield "methods that write are refused", out.count("REFUSED") == 4 and not seen, out
     out, seen = app.probe([item("/expenses", **{"as": "alice"})], "--send")
     yield "a redirect is not followed", "HTTP 307" in out and len(seen) == 1, out
+
+    join, redeem = "/invites/invite-1/join", "/invites/passes/pass-1/redeem"
+    routes = '"POST %s", "POST %s"' % (join, redeem)
+
+    def copies(path):
+        return [item(path, "POST", copies=5, **{"as": "alice"})]
+
+    out, seen = app.probe(copies(join), "--send")
+    yield "parallel writes to a route that is not listed are refused", "not in live.race_routes" in out and not seen, out
+    app.config(race=routes, hosts="127.0.0.1", allow="true")
+    out, seen = app.probe(copies(join), "--send")
+    yield "parallel writes to a production host are refused", "staging only" in out and not seen, out
+    app.config(race=routes)
+    out, seen = app.probe(copies(join))
+    yield "a dry run of parallel writes sends nothing", "5 parallel copies" in out and not seen, out
+    out, seen = app.probe(copies(join), "--send")
+    joined = app.count("SELECT COUNT(*) FROM team_members")
+    yield "an invite used several times is reported", "vulnerable" in out and len(seen) == 5 and joined > 1, "%s\njoined %d" % (out, joined)
+    out, seen = app.probe(copies(redeem), "--send")
+    yield "a pass that works once is not reported", "not-shown" in out and "1 of 5" in out and len(seen) == 5, out
 
     app.config(budget=3)
     out, seen = app.probe([item("/health")] * 5, "--send")

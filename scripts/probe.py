@@ -80,7 +80,8 @@ def race_probe(client, cfg, item):
     statuses = [r["status"] for r in replies]
     successes = sum(200 <= s < 300 for s in statuses)
     result = {"id": item.get("id"), "statuses": statuses, "successes": successes,
-              "result": "vulnerable" if successes > 1 else "protected" if successes == 1 else "inconclusive",
+              # one success is not "protected": the copies may simply not have overlapped
+              "result": "vulnerable" if successes > 1 else "not-shown" if successes == 1 else "inconclusive",
               "evidence": evidence(replies[0], 200)}
     if successes < 2:
         return result, None
