@@ -16,4 +16,7 @@ Resolve it to an absolute path first. It contains `AUDIT.md`, `audit/`, `scripts
 3. Claude Code specifics:
    - Run scripts with `python3`, or `python` on Windows.
    - For large projects you may split phase 3 across subagents by area, as `audit/review.md` describes.
+   - Asking for this audit is asking for the subagents in `audit/triage.md`: for each `VERIFY` line, start a
+     fresh one with the Agent (Task) tool to disprove that finding, several at once. Skip them only at `quick`
+     depth or when the user says so.
    - Write candidates and verdicts with the Write tool, only inside `.security-audit/`.

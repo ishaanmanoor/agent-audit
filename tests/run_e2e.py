@@ -82,7 +82,8 @@ def agent_cmd(agent, project, prompt=PROMPT):
             "Read", "Grep", "Glob", "Write", "Edit", "Skill", "Task",
             "Bash(python *)", "Bash(python3 *)", "Bash(git *)",
         ])
-        return [exe, "-p", prompt, "--plugin-dir", ROOT, "--add-dir", ROOT,
+        # no MCP servers from your own setup: the audit doesn't use them, and they add tokens to every run
+        return [exe, "-p", prompt, "--plugin-dir", ROOT, "--add-dir", ROOT, "--strict-mcp-config",
                 "--allowedTools", allowed, "--output-format", "stream-json", "--verbose"]
     install = [sys.executable, os.path.join(ROOT, "scripts", "install.py"), "--agent", agent, "--project", project]
     subprocess.run(install, check=True)
