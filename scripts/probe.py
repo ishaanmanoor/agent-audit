@@ -138,16 +138,20 @@ def draft(entries, live, target):
         routes.append((e, [specs.segments(p) for p in full or [m.group(2)]], bool(full)))
 
     def match(path):
-        """The one route that serves path. Literal segments beat parameters, and longer routes beat shorter ones."""
+        """The one route that serves path. A full match beats one without its prefix, then longer, then more literal."""
         parts, best = tuple(s for s in path.split("?")[0].strip("/").split("/") if s), {}
-        for i, (_, shapes, exact) in enumerate(routes):
+        for i, (e, shapes, exact) in enumerate(routes):
             for shape in shapes:
                 tail = parts[len(parts) - len(shape):] if len(shape) <= len(parts) else ()
                 literal = sum(s != "{}" for s in shape)
-                # a route seen without its mount prefix needs a literal part, or "/:id" would match everything
-                if len(tail) == len(shape) and all(s in ("{}", t) for s, t in zip(shape, tail)) and (
-                        len(shape) == len(parts) or literal and not exact):
-                    best.setdefault((len(shape), literal), set()).add(i)
+                if len(tail) != len(shape) or not all(s in ("{}", t) for s, t in zip(shape, tail)):
+                    continue
+                # a route seen without its mount prefix: "/:id" alone would match everything, so then the part
+                # before it has to name the file, as in /expenses/7 and routes/expenses.py
+                before = parts[len(parts) - len(shape) - 1].lower() if len(shape) < len(parts) else None
+                named = before in re.split(r"[^a-z0-9]+", e["path"].lower())
+                if before is None or not exact and (literal or named):
+                    best.setdefault((before is None, len(shape), literal, named), set()).add(i)
         top = best[max(best)] if best else ()
         return next(iter(top)) if len(top) == 1 else None
 

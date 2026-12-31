@@ -35,6 +35,12 @@ class DraftTest(unittest.TestCase):
                               ("/v2/orders/5/lines", "GET /orders/{id}/lines")):  # mounted under a prefix
             self.assertEqual(self.symbols(entries, record), ([label], 0), record)
 
+    def test_a_mounted_router_is_known_by_its_file(self):
+        entries = [route("GET /{expense_id}", "app/routes/expenses.py"), route("GET /{name}", "app/routes/receipts.py")]
+        self.assertEqual(self.symbols(entries, "/expenses/7"), (["GET /{expense_id}"], 0))
+        self.assertEqual(self.symbols(entries, "/api/receipts/a.png"), (["GET /{name}"], 0))
+        self.assertEqual(self.symbols(entries, "/trips/7"), ([], 1))
+
     def test_no_guessing(self):
         self.assertEqual(self.symbols([route("GET /:id")], "/api/tickets/3"), ([], 1))
         self.assertEqual(self.symbols([route("GET /a/:id", "x.js"), route("GET /a/:id", "y.js")], "/a/3"), ([], 1))
