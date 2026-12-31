@@ -27,7 +27,7 @@ from lib import cvss  # noqa: E402
 from lib.common import (CONFIDENCES, SEVERITIES, configure_stdout, eprint, is_excluded,  # noqa: E402
                         load_config, out_dir, read_json, write_json)
 from lib import diff  # noqa: E402
-from lib.findings import fingerprint, redact, redact_finding, untrusted, validate  # noqa: E402
+from lib.findings import fingerprint, redact, redact_finding, redact_tree, untrusted, validate  # noqa: E402
 
 NEAR_LINES = 3
 
@@ -42,6 +42,10 @@ def load_candidates(cand_dir):
         except ValueError as exc:
             invalid.append((name, "-", ["not valid JSON: %s" % exc]))
             continue
+        clean = redact_tree(data)
+        if clean != data:  # an agent wrote a secret out in full; don't leave it on disk
+            write_json(path, clean)
+            data = clean
         if isinstance(data, dict) and "findings" in data:
             data = data["findings"]
         if not isinstance(data, list):

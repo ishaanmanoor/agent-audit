@@ -359,7 +359,7 @@ def render(project, findings_doc, recon, tools, notes, inv=None, pocs=None):
     if inv is not None:
         out += coverage_section(inv)
     out += ["## Scope and limits", ""]
-    out.append(notes.strip() if notes.strip() else "_The agent did not write notes.md for this run._")
+    out.append(redact(notes.strip()) if notes.strip() else "_The agent did not write notes.md for this run._")
     out.append("")
     if dropped:
         out += ["## Dropped in triage", "", "| Rule | Location | Reason |", "|---|---|---|"]

@@ -82,18 +82,33 @@ _SECRET_PATTERNS = [
 ]
 _ASSIGN = re.compile(
     r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|"
-    r"client[_-]?secret|service[_-]?role[_-]?key|auth[_-]?token)[\w-]*[\"']?\s*[:=]\s*[\"']?)([^\"'\s,;}{)]{8,})"
+    r"client[_-]?secret|service[_-]?role[_-]?key|auth[_-]?token)[\w-]{0,60}[\"']?\s{0,20}[:=]\s{0,20}[\"']?)([^\"'\s,;}{)]{8,})"
 )
-_URL_CREDS = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)([^@\s/]{3,})(@)")
+_NAME = r"(?:password|passwd|pwd|secret|token|(?:api|access|private|auth|signing|encryption)[_-]?key)[\w-]{0,40}"
+# a literal used when the variable is unset: process.env.X_SECRET || "...", getenv("X_SECRET", "...")
+_FALLBACK = re.compile(
+    r"(?i)(" + _NAME + r"[\"'`)\]]{0,3}\s{0,5}(?:\|\||\?\?|\bor\b)\s{0,5}[\"'`]"
+    r"|(?:\bget|env|fetch)\s{0,5}\(\s{0,5}[\"'][\w-]{0,40}?" + _NAME + r"[\"']\s{0,5},\s{0,5}[\"'`])([^\"'`\s]{8,200})(?=[\"'`])")
+_URL_CREDS = re.compile(r"(\b[a-z][a-z0-9+.-]{0,30}://[^:/\s@]{1,200}:)([^@\s/]{3,500})(@)")
 
 
 def mask(value):
     return value[:4] + "...[redacted]"
 
 
-def redact(text):
+def fallback_secrets(text):
+    """Literals that stand in for an unset secret and are distinctive enough to mask wherever they appear."""
+    return {m.group(2) for m in _FALLBACK.finditer(text or "")
+            if re.search(r"\d", m.group(2)) and not m.group(2).endswith("[redacted]")}
+
+
+def redact(text, known=()):
+    """known: secrets seen elsewhere, masked here as well."""
     if not text:
         return text
+    for value in sorted(fallback_secrets(text) | set(known), key=len, reverse=True):
+        text = text.replace(value, mask(value))
+    text = _FALLBACK.sub(lambda m: m.group(0) if m.group(2).endswith("[redacted]") else m.group(1) + mask(m.group(2)), text)
     for pat in _SECRET_PATTERNS:
         text = pat.sub(lambda m: mask(m.group(0)), text)
     text = _ASSIGN.sub(
@@ -118,13 +133,31 @@ def untrusted(text, limit=70):
     return "\u00ab%s\u00bb" % text.replace("\u00ab", "<").replace("\u00bb", ">")
 
 
+def redact_tree(data):
+    """data with the text fields of every finding in it masked, whatever shape the agent gave it."""
+    known = set()
+
+    def walk(node, change, key=None):
+        if isinstance(node, dict):
+            return {k: walk(v, change, k) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, change, key) for v in node]
+        return change(node) if isinstance(node, str) and key in REDACT_FIELDS + ("snippet",) else node
+
+    walk(data, lambda text: known.update(fallback_secrets(text)))
+    return walk(data, lambda text: redact(text, known))
+
+
 def redact_finding(f):
+    # a secret quoted with its variable in the snippet may stand alone in the description
+    texts = [f.get(k) for k in REDACT_FIELDS] + [loc.get("snippet") for loc in f.get("locations", [])]
+    known = set().union(*(fallback_secrets(t) for t in texts if isinstance(t, str)))
     for key in REDACT_FIELDS:
         if isinstance(f.get(key), str):
-            f[key] = redact(f[key])
+            f[key] = redact(f[key], known)
     for loc in f.get("locations", []):
         if isinstance(loc.get("snippet"), str):
-            loc["snippet"] = redact(loc["snippet"])[:400]
+            loc["snippet"] = redact(loc["snippet"], known)[:400]
     just = f.get("cvss", {}).get("justification") if isinstance(f.get("cvss"), dict) else None
     if isinstance(just, dict):
         f["cvss"]["justification"] = {k: redact(v) for k, v in just.items() if isinstance(v, str)}
