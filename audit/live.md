@@ -49,11 +49,31 @@ the user asked for live testing in this session. Every request goes through
    `probe.py <project> --mcp <target> --path /mcp --send`. For Supabase:
    `python3 AGENT_AUDIT_ROOT/packs/supabase/checks/rls_probe.py <project> --send`.
 
+**Race conditions (optional, changes data).** To test a suspected `core.abuse.non-atomic-state-change`
+on staging, add an item with `copies` (2 to 10): that many identical requests are sent at once.
+
+```json
+{"id": "R1", "target": "staging", "method": "POST", "path": "/api/wallet/transfer", "as": "alice",
+ "copies": 5, "body": {"toUserId": 2, "cents": 500}, "rule_id": "core.abuse.non-atomic-state-change",
+ "location": {"path": "src/routes/wallet.js", "start_line": 12, "symbol": "POST /api/wallet/transfer"}}
+```
+
+- The owner must list the exact `"POST /api/wallet/transfer"` in `live.race_routes` themselves; never
+  add it for them. Ask again before sending: show the body and say that it writes test data.
+- Set up the state so that only one copy can legitimately succeed (a balance for one transfer, a fresh
+  single-use invite). Use it only where a repeat is refused with a non-2xx status.
+- Two or more 2xx replies make the finding `likely`. Check the effect with a `GET` (balance,
+  membership count), and only then mark it `confirmed` in `verdicts.json`. One success does not prove
+  the code is safe: the copies may not have overlapped.
+- This is not load testing. Don't repeat a probe to force a result.
+
 What the scripts enforce, so you don't have to:
 - Only hosts listed in `live.targets`; paths can't change the host; redirects are not followed.
-- Read-only methods (`GET`, `HEAD`, `OPTIONS`). The only POSTs are MCP list calls and
-  Supabase password sign-in.
-- Rate limit and total request budget from the config.
+- Read-only methods (`GET`, `HEAD`, `OPTIONS`). The only POSTs are MCP list calls, Supabase password
+  sign-in and the parallel copies above, which need a route listed in `live.race_routes` and are
+  refused on anything that looks like production.
+- Rate limit and total request budget from the config. Parallel copies go out together, ignoring the
+  rate limit, and each counts against the budget.
 - A target that looks like production (listed in `production_hosts`, or `prod`/`production`
   in its name or host) needs `allow_production: true` and the host name typed at the user's
   console. You can't answer that prompt. If it blocks, tell the user to run the command in

@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.common import configure_stdout, eprint, load_config, out_dir, read_json, write_json  # noqa: E402
 from lib import specs  # noqa: E402
-from lib.findings import untrusted  # noqa: E402
+from lib.findings import redact, untrusted  # noqa: E402
 from lib.live import LiveClient, Refused, env_names, evidence, is_production, resolve_env  # noqa: E402
 
 DENIED = {401, 403, 404}
@@ -70,6 +70,37 @@ def live_finding(item, resp):
                                                           resp["status"]),
         "evidence": evidence(resp),
     }
+
+
+def race_probe(client, cfg, item):
+    """One "copies" item: parallel copies of a write that should take effect once. Returns (result, finding)."""
+    headers = account_headers(cfg, item.get("as"))
+    replies = client.race(item["target"], item.get("method", "POST"), item["path"], item.get("copies"),
+                          headers=headers, body=item.get("body"), purpose=item.get("id", ""))
+    statuses = [r["status"] for r in replies]
+    successes = sum(200 <= s < 300 for s in statuses)
+    result = {"id": item.get("id"), "statuses": statuses, "successes": successes,
+              "result": "vulnerable" if successes > 1 else "protected" if successes == 1 else "inconclusive",
+              "evidence": evidence(replies[0], 200)}
+    if successes < 2:
+        return result, None
+    finding = live_finding(dict(item, method=item.get("method", "POST"),
+                                rule_id=item.get("rule_id", "core.abuse.non-atomic-state-change"),
+                                area=item.get("area", "abuse"),
+                                title=item.get("title") or "Parallel copies of one request all succeed"),
+                           replies[0])
+    if finding:
+        # a 2xx is not proof of a second effect (a handler can answer "already done" with 200)
+        finding.update(confidence="likely",
+                       description=item.get("note") or "A write that should take effect once succeeded more than once.",
+                       reproduction="%d parallel copies of %s %s as %s: %d returned 2xx"
+                       % (len(statuses), method_of(item), item["path"], item.get("as") or "anonymous", successes),
+                       evidence="statuses %s; %s" % (", ".join(map(str, statuses)), finding["evidence"]))
+    return result, finding
+
+
+def method_of(item):
+    return str(item.get("method", "POST")).upper()
 
 
 def normalise(body):
@@ -198,6 +229,10 @@ def run_plan(project, cfg, plan, send):
         line = "%-6s %-6s %-7s %s%s as %s, expect %s" % (
             item.get("id"), item.get("target"), item.get("method", "GET"), "", item.get("path"),
             item.get("as") or "anonymous", item.get("expect", "observe"))
+        if "copies" in item:
+            line = "%-6s %-6s %s parallel copies of %s %s as %s, body %s" % (
+                item.get("id"), item.get("target"), item["copies"], method_of(item), item.get("path"),
+                item.get("as") or "anonymous", redact(json.dumps(item.get("body")))[:200])
         if "owner" in item:
             line = "%-6s %-6s GET     %s as %s, then every other account and anonymous" % (
                 item.get("id"), item.get("target"), item.get("path"), item["owner"])
@@ -205,6 +240,13 @@ def run_plan(project, cfg, plan, send):
             print("would send:", line)
             continue
         try:
+            if "copies" in item:
+                result, f = race_probe(client, cfg, item)
+                print("%-12s %d of %d succeeded  %s" % (result["result"], result["successes"], len(result["statuses"]), line))
+                results.append(result)
+                if f:
+                    findings.append(f)
+                continue
             if "owner" in item:
                 result, f = compare_probe(client, cfg, item)
                 print("%-12s HTTP %s  %s" % (result["result"], result["status"], line))
@@ -313,6 +355,8 @@ def main():
     if not args.send:
         print("\nDry run. Nothing was sent. Show this to the user and rerun with --send once they agree.")
         return
+    if any("statuses" in r for r in results):
+        eprint("Parallel writes may have changed data on the target; check the test accounts.")
     name = "mcp" if args.mcp else "plan"
     write_json(os.path.join(out_dir(project, "live"), "results-%s.json" % name), results)
     write_json(os.path.join(out_dir(project, "candidates"), "live-%s.json" % name), findings)

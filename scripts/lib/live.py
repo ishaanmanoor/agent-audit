@@ -6,6 +6,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +16,8 @@ from .common import out_dir, write_json
 from .findings import redact
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+RACE_METHODS = {"POST", "PUT", "PATCH"}  # only for routes listed in live.race_routes
+MAX_COPIES = 10  # enough to lose a race, too few to be load testing
 # POST bodies that read but never change state
 MCP_READ_RPC = {"initialize", "notifications/initialized", "tools/list", "resources/list", "prompts/list",
                 "resources/templates/list", "ping"}
@@ -177,15 +180,70 @@ class LiveClient:
         t = self.check_target(target)
         if not self._allowed(method, body):
             raise Refused("%s with this body is not a read-only request" % method)
+        url = self._url(t, path)
+        if self.sent >= self.budget:
+            raise Refused("request budget of %d used up (live.max_requests)" % self.budget)
+        self._pace()
+        req = self._build(method, url, headers, body)
+        self.sent += 1
+        number, self.last = self.sent, time.monotonic()
+        return self._send(number, target, req, purpose)
+
+    def race(self, target, method, path, copies, headers=None, body=None, purpose=""):
+        """Send copies of one write at the same moment. Returns their responses.
+
+        Writes change data, so this is narrower than request(): the exact "METHOD path" must be in
+        live.race_routes, production targets are refused whatever allow_production says, and every
+        copy counts against the request budget."""
+        method = method.upper()
+        t = self.targets.get(target)
+        if t and is_production(t, self.live):
+            raise Refused("target %s looks like production; parallel writes are for staging only" % target)
+        t = self.check_target(target)
+        if method not in RACE_METHODS or "%s %s" % (method, path) not in (self.live.get("race_routes") or []):
+            raise Refused("%s %s is not in live.race_routes in audit.config.yml" % (method, path))
+        if not isinstance(copies, int) or not 2 <= copies <= MAX_COPIES:
+            raise Refused("copies must be a number from 2 to %d" % MAX_COPIES)
+        url = self._url(t, path)
+        if self.sent + copies > self.budget:
+            raise Refused("request budget of %d is too small for %d copies (live.max_requests)" % (self.budget, copies))
+        self._pace()
+        first = self.sent + 1
+        self.sent += copies
+        start, out = threading.Barrier(copies), [None] * copies
+
+        def one(i):
+            try:
+                req = self._build(method, url, headers, body)
+                start.wait(10)
+                out[i] = self._send(first + i, target, req, purpose)
+            except Exception as e:  # reported below; a thread must not die silently
+                out[i] = e
+
+        threads = [threading.Thread(target=one, args=(i,)) for i in range(copies)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.last = time.monotonic()
+        for resp in out:
+            if isinstance(resp, Exception):
+                raise resp if isinstance(resp, Refused) else Refused("could not send every copy: %s" % resp)
+        return out
+
+    def _url(self, t, path):
         base = t["base_url"].rstrip("/")
         url = base + "/" + path.lstrip("/") if path else base
         if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(base).netloc:
             raise Refused("path %r leaves the target host" % path)
-        if self.sent >= self.budget:
-            raise Refused("request budget of %d used up (live.max_requests)" % self.budget)
+        return url
+
+    def _pace(self):
         wait = 1.0 / self.rate - (time.monotonic() - self.last)
         if wait > 0:
             self.sleep(wait)
+
+    def _build(self, method, url, headers, body):
         data = None
         hdrs = {"User-Agent": "agent-audit-probe", "Accept": "application/json, */*"}
         hdrs.update(headers or {})
@@ -195,9 +253,9 @@ class LiveClient:
             hdrs.setdefault("Content-Type", "application/json")
             if isinstance(body, dict) and body.get("jsonrpc"):
                 hdrs.setdefault("Accept", "application/json, text/event-stream")
-        req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-        self.sent += 1
-        self.last = time.monotonic()
+        return urllib.request.Request(url, data=data, method=method, headers=hdrs)
+
+    def _send(self, number, target, req, purpose):
         try:
             with self.opener.open(req, timeout=20) as resp:
                 status, rh, raw = resp.status, dict(resp.headers), resp.read(200_000)
@@ -210,8 +268,8 @@ class LiveClient:
         except OSError as e:
             status, rh, raw = 0, {}, str(e).encode()
         text = raw.decode("utf-8", "replace")
-        self.log.append({"n": self.sent, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "target": target,
-                         "method": method, "path": redact(urllib.parse.urlsplit(url).path), "status": status,
+        self.log.append({"n": number, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "target": target,
+                         "method": req.get_method(), "path": redact(urllib.parse.urlsplit(req.full_url).path), "status": status,
                          "bytes": len(raw), "purpose": purpose})
         return {"status": status, "headers": rh, "body": text}
 
