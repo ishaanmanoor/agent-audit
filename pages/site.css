@@ -1,0 +1,24 @@
+/* agent-audit colours, used by index.html and docs.html on top of base.css */
+:root {
+  --band: transparent;
+  --accent: #17171a;
+  --deep: #17171a;
+  --hover: #3b3b42;
+  --panel: #fff4c2;
+  --code: #f5f5f3;
+  --hair: #dededb;
+  --quiet: #5c5c60;
+  --red: #c8291c;
+}
+main a:not(.btn) {
+  text-decoration-color: #e0b100;
+  text-decoration-thickness: 2px;
+}
+/* the page opens on a ruled yellow pad; everything below it is white */
+body {
+  background: #ffdc4a repeating-linear-gradient(transparent 0 31px, rgb(92 70 0 / 8%) 31px 32px);
+}
+.rest,
+.foot {
+  background: var(--bg);
+}
