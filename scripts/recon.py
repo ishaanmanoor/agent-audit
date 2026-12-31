@@ -197,7 +197,7 @@ def git_info(project):
 
 RUN_STATE = ["candidates", "raw", "verdicts.json", "findings.json", "security-report.md", "tools.json",
              "recon.json", "notes.md", "coverage.json", "entry-points.json", "requests.log", "issues-plan.json",
-             "issues-result.json", "live", "sbom.cdx.json"]
+             "issues-result.json", "live", "sbom.cdx.json", "poc"]
 
 
 def fresh_run(project):
@@ -358,6 +358,9 @@ def summary(r):
             "%s/ (source files: %d)" % (digest.place(x["folder"]), x["files"]) for x in r["folders_without_entries"][:10]))
     if r["instructions"]:
         lines.append("Project instructions: %d from audit.config.yml (extra checks only)" % len(r["instructions"]))
+    if r.get("poc"):
+        lines.append("PoC tests: %s (see audit/poc.md)" % (
+            "requested" if r["poc"] == "requested" else "the config offers them; ask the user before running any project code"))
     lines.append("Packs loaded:")
     for p in r["packs"]:
         lines.append("  - %s: %s" % (p["name"], p["reason"]))
@@ -373,6 +376,7 @@ def main():
     ap.add_argument("--diff", nargs="?", const="", metavar="BASE",
                     help="review only what changed since BASE (default: merge base with the default branch)")
     ap.add_argument("--depth", choices=DEPTHS, help="how far to review (default: `depth` in the config, else standard)")
+    ap.add_argument("--poc", action="store_true", help="also prove confirmed findings with tests that run the project's code")
     args = ap.parse_args()
     project = os.path.abspath(args.project)
     cfg = load_config(project, args.config)
@@ -390,6 +394,8 @@ def main():
     fresh_run(project)
     result = run(project, cfg, changes)
     result["depth"] = depth
+    # the config comes from the project, so it can suggest running the project's code but not allow it
+    result["poc"] = "requested" if args.poc else "offered" if cfg.get("poc") is True else None
     out = args.out or os.path.join(out_dir(project), "recon.json")
     write_json(out, result)
     print(summary(result))

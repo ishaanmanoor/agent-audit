@@ -1,6 +1,6 @@
 # Repo map
 
-- `AUDIT.md`: agent playbook core: ground rules and which `audit/*.md` file each phase reads (`recon`, `diff`, `review`, `live`, `triage`, `report`, `issues`). `audit/worker.md`: all a review subagent reads. Size budgets and links: `tests/test_playbook.py`.
+- `AUDIT.md`: agent playbook core: ground rules and which `audit/*.md` file each phase reads (`recon`, `diff`, `review`, `live`, `triage`, `poc`, `report`, `issues`). `audit/worker.md`: all a review subagent reads. Size budgets and links: `tests/test_playbook.py`.
 - `scripts/recon.py` (1): stack, pack pick, `entry_points`, `entries` (via `lib/coverage.py`). `RUN_STATE` + `fresh_run` = run-state guard (refuses committed `.security-audit/`, archives the previous run).
 - `scripts/scan.py` (2): semgrep, osv, gitleaks, codeql, pack scripts -> `.security-audit/candidates/`; `sbom.cdx.json` via `lib/sbom.py` (lockfile parsers, CycloneDX check).
 - `scripts/lib/manifests.py`: direct dependencies and lockfile staleness for `packs/core/checks/supply_chain.py`.

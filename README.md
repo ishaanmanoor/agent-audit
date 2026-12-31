@@ -205,6 +205,15 @@ The scripts only contact hosts in `live.targets`, never follow redirects, send o
 request budget, and log every request to `.security-audit/live/requests.json`. A production
 target needs `allow_production: true` and you typing its host name at the console.
 
+## Proof-of-concept tests
+
+Off by default. Ask for them, or run `recon.py <project> --poc`, and the agent writes a small test for each confirmed
+finding it can reach with the project's own test framework. The test states the correct behaviour, so it fails while
+the bug is there and passes once it is fixed. Tests go in `.security-audit/poc/`, and the report links each one.
+
+This runs the project's code on your machine, so only use it on code you trust. `poc: true` in `audit.config.yml` makes
+the agent offer it; it still asks you first, because that file belongs to the project.
+
 ## Packs
 
 | Pack | Loads when | Covers |
