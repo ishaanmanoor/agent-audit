@@ -268,6 +268,13 @@ python tests/eval_fixture.py <project>/.security-audit/findings.json tests/expec
 `--score` prints one line of JSON (found, decoys, under/over-rated, calibrated, passed) for
 comparing agents and releases.
 
+### Live probe against a local staging app
+
+`python tests/staging_check.py` starts a copy of the FastAPI fixture on this machine with a throwaway database and test
+accounts, runs the real probe against it, and checks from the server's side that unlisted targets, writes, redirects,
+extra requests and production hosts are refused. It removes everything at the end. It needs the fixture's packages; the
+top of the file says how to install them into their own environment. Run it after changing `scripts/lib/live.py`.
+
 ### Blind audits of other projects
 
 ```sh
