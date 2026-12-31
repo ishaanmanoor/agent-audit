@@ -132,6 +132,14 @@ Each check: area, severity guide, what to look for, how to confirm, when it is n
 - **Look for:** mass assignment (`User.update(req.body)`, `Object.assign(user, req.body)`, `**request.json`) that lets a user set `role`, `isAdmin`, `tenantId`, `ownerId`, `credits`; role taken from client-supplied claims or headers.
 - **Fix:** allowlist writable fields; derive role from the server-side session.
 
+#### core.authz.spec-mismatch
+- **Area:** access-control
+- **Severity guide:** as the missing control would be rated: critical when ordinary or anonymous users reach admin actions, high for other users' data, medium when only a narrower scope is skipped.
+- **Look for:** an operation whose documented requirement (`spec.requires` in `recon.json`, a role matrix, a permission doc) is stricter than what runs: the spec asks for an admin scope and the handler only for a signed-in user. Follow middleware, router guards and the gateway before deciding what runs. Check documented tenant and ownership rules the same way.
+- **Confirm by:** naming the spec line, the route, and every check on the path to the handler.
+- **Not a finding when:** the code is stricter than the document, the requirement is enforced somewhere you can cite, or the document is out of date and the owner says so. A route the spec does not mention is a coverage note, unless it is also missing a control.
+- **Fix:** enforce the documented scope or role in the handler or its router; correct the document if it is the one that is wrong.
+
 #### core.authz.path-block-list
 - **Area:** access-control. **Severity guide:** high when the blocked path holds secrets, other users' data or an admin function; medium otherwise.
 - **Look for:** a path or URL denied by comparing strings (`if (name === 'config.json')`, a `startsWith('/admin')` guard, a list of forbidden files) while the file system or router accepts other spellings of the same place: `./` and `//`, `x/../`, percent-encoding decoded after the check, another letter case (Windows and default macOS volumes), a trailing dot or space, `::$DATA` and short names (Windows), backslashes (Windows), symlinks, a trailing slash the router ignores.

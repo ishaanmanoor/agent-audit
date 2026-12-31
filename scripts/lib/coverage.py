@@ -13,6 +13,8 @@ MAX_ENTRIES = 2000
 _JS_ROUTE = re.compile(
     r"\b(?:app|api|server|fastify|hono|\w*[rR]outer|\w*[aA]pp)\.(get|post|put|patch|delete|all|head|options)"
     r"\s*\(\s*['\"`]([^'\"`]*)")
+# const tickets = Router(): any name can hold a router
+_JS_ROUTER = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*=\s*(?:new\s+)?(?:express\.)?(?:Router|Hono|express|[fF]astify)\s*\(")
 _PY_ROUTE = re.compile(r"^\s*@\w+\.(route|get|post|put|patch|delete|api_route|websocket)\(\s*['\"]([^'\"]*)")
 _PY_METHODS = re.compile(r"methods\s*=\s*[\[(]([^\])]*)")
 _DJANGO = re.compile(r"\b(?:re_)?path\(\s*r?['\"]([^'\"]*)['\"]\s*,\s*(?!include\b)([\w.]+)")
@@ -122,6 +124,9 @@ def discover(rpath, text):
     actions_file = is_js and bool(_USE_SERVER.match(first))
     edge_fn = re.search(r"(?:^|/)supabase/functions/([^/]+)/index\.[jt]s$", rpath)
     pages_fn = _pages_path(rpath) if is_js else None
+    routers = sorted(set(_JS_ROUTER.findall(text))) if is_js else []
+    named_route = re.compile(r"\b(?:%s)\.(get|post|put|patch|delete|all|head|options)\s*\(\s*['\"`]([^'\"`]*)"
+                             % "|".join(routers)) if routers else _JS_ROUTE
     worker = _WORKER.search(text) if is_js else None
     if worker:
         m = _WORKER_FETCH.search(text, worker.end() - 1)
@@ -135,7 +140,7 @@ def discover(rpath, text):
         if _comment(line):
             continue
         if is_js:
-            m = _JS_ROUTE.search(line)
+            m = _JS_ROUTE.search(line) or named_route.search(line)
             if m:
                 label = "%s %s" % (m.group(1).upper(), m.group(2))
                 add(_kind(label), i, label)

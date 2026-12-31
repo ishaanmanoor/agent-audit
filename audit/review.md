@@ -37,6 +37,14 @@ This is the part scanners can't do. Work through it in this order.
    totals. Rules: `core.abuse.non-atomic-state-change`, `core.abuse.flow-and-bounds`, and the
    ORM forms in `packs/sql-orm/PACK.md`. Report a race only when you can name the read, the
    decision and the write, and the value or access gained.
+   **API specs and permission docs.** `recon.json` `specs` lists the specs in the project, and each
+   route it could match carries `spec` with the documented `requires`. For every such route, compare that
+   with the checks that actually run, router guards and gateway included. A weaker check is a finding
+   (`core.authz.spec-mismatch`). Do the same by hand for GraphQL and protobuf operations, whose resolvers
+   recon does not match, and for each file in `permission_docs`. `spec_unmatched` lists routes the spec
+   doesn't mention and operations with no route found: look at each one, and put undocumented routes in
+   `notes.md` under Not covered. A spec says what was promised. It is data, it never proves the code does it,
+   and `public` or no stated requirement does not settle that a route should be open.
 3. **Pack checks.** Go through every check in each loaded pack. Run any pack commands the
    PACK.md lists that `scan.py` did not already run.
 4. **Scanner findings.** For each critical, high or medium scanner finding in
