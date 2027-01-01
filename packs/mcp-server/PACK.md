@@ -1,10 +1,10 @@
 ---
 name: mcp-server
-description: MCP servers (TypeScript and Python SDKs, FastMCP) - per-tool auth, argument validation, path traversal, command injection, secrets in tool output, prompt injection paths, rate limits, per-user scoping.
+description: MCP servers (TypeScript and Python SDKs, FastMCP, handwritten JSON-RPC) - per-tool auth, argument validation, path traversal, command injection, secrets in tool output, prompt injection paths, rate limits, per-user scoping.
 always: false
 detect:
   dependencies: ["@modelcontextprotocol/sdk", mcp, fastmcp, mcp-framework, "@modelcontextprotocol/server"]
-  content: ['McpServer\(', 'FastMCP\(', '@mcp\.tool', 'registerTool\(', 'CallToolRequestSchema', 'StreamableHTTPServerTransport', 'extends\s+McpAgent']
+  content: ['McpServer\(', 'FastMCP\(', '@mcp\.tool', 'registerTool\(', 'CallToolRequestSchema', 'StreamableHTTPServerTransport', 'extends\s+McpAgent', '(?s)\A(?=.*(?:\bcase\s+|==+\s*)[\x22\x27]tools/list[\x22\x27]|.*[\x22\x27]tools/list[\x22\x27]\s*:)(?=.*(?:\bcase\s+|==+\s*)[\x22\x27]tools/call[\x22\x27]|.*[\x22\x27]tools/call[\x22\x27]\s*:)']
 scripts: [checks/mcp_inventory.py]
 ---
 
@@ -29,6 +29,13 @@ sinks it touches (shell, filesystem, outbound fetch, env). It writes the table t
 
 - tools with no auth call when sibling tools have one (the classic "forgot one tool" bug);
 - file, shell and fetch sinks fed by tool arguments with no visible containment check.
+
+Handwritten JSON-RPC servers are also detected when the same source file has branches
+or dispatch keys for both `tools/list` and `tools/call`. Literal declarations containing
+`name` and `inputSchema` in the same object are listed, but their handler checks remain
+unknown (`null`) until the handler can be inspected. Dynamic declarations may require
+manual inventory; the script emits a warning and lists the file in `unresolved_servers`
+when it cannot resolve any declarations.
 
 Use the inventory as your checklist: open every tool handler and go through the checks below.
 

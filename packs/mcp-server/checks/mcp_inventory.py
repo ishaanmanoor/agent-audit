@@ -33,6 +33,45 @@ REMOTE = re.compile(r"StreamableHTTPServerTransport|SSEServerTransport|McpAgent|
                     r"\.run\(\s*transport\s*=\s*['\"](http|sse|streamable-http)|mcp\.run\(.*(http|sse)")
 
 
+# The same signal appears in PACK.md so recon and direct inventory agree.
+RAW_PROTOCOL = re.compile(
+    r"(?s)\A(?=.*(?:\bcase\s+|==+\s*)[\x22\x27]tools/list[\x22\x27]|.*[\x22\x27]tools/list[\x22\x27]\s*:)"
+    r"(?=.*(?:\bcase\s+|==+\s*)[\x22\x27]tools/call[\x22\x27]|.*[\x22\x27]tools/call[\x22\x27]\s*:)"
+)
+# Keep quoted strings whole and skip comments so nested JSON schemas or text
+# containing a closing brace cannot terminate the outer declaration.
+OBJECT_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?\*/|\#[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|'
+    r'`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[{},:]',
+    re.S,
+)
+LITERAL_NAME = re.compile(r"(['\"])([\w.:/-]+)\1")
+
+
+def raw_tools(text):
+    """Find literal name/inputSchema pairs in the same object, in either order."""
+    tokens = [m for m in OBJECT_TOKEN.finditer(text) if not m.group().startswith(("//", "/*", "#"))]
+    stack = []
+    for i, token in enumerate(tokens):
+        word = token.group()
+        if word == "{":
+            stack.append({"start": token.start(), "name": None, "schema": False})
+        elif word == "}" and stack:
+            obj = stack.pop()
+            if obj["name"] and obj["schema"]:
+                yield obj["name"], obj["start"]
+        elif stack and i > 0 and i + 2 < len(tokens) and tokens[i - 1].group() in ("{", ","):
+            key = word.strip("'\"")
+            if tokens[i + 1].group() != ":":
+                continue
+            if key == "name":
+                match = LITERAL_NAME.fullmatch(tokens[i + 2].group())
+                if match:
+                    stack[-1]["name"] = match.group(2)
+            elif key == "inputSchema":
+                stack[-1]["schema"] = True
+
+
 def match_paren(text, start):
     """Index just past the ')' matching text[start] == '('. Skips strings and comments."""
     depth, i, n = 0, start, len(text)
@@ -117,7 +156,7 @@ def main():
     args = ap.parse_args()
     project = os.path.abspath(args.project)
 
-    inventory, remote_files = [], []
+    inventory, remote_files, unresolved, unresolved_servers = [], [], [], []
     for rpath, apath in iter_files(project, [], source_only=True, max_bytes=800_000):
         if not rpath.endswith(JS_EXT + (".py",)):
             continue
@@ -125,6 +164,23 @@ def main():
         if REMOTE.search(text):
             remote_files.append((rpath, line_at(text, REMOTE.search(text).start())))
         found = py_tools(text) if rpath.endswith(".py") else js_tools(text)
+        if RAW_PROTOCOL.search(text):
+            declarations = list(raw_tools(text))
+            if not declarations and not found:
+                unresolved_servers.append(rpath)
+                print("mcp_inventory: %s handles MCP but has no literal tool declarations; inspect manually" % rpath,
+                      file=sys.stderr)
+            seen_names = {name for name, _, _ in found}
+            for name, start in declarations:
+                if name in seen_names:
+                    continue
+                seen_names.add(name)
+                # A schema tells us the name, not the behavior of its handler.
+                unresolved.append({
+                    "tool": name, "path": rpath, "line": line_at(text, start),
+                    "auth": None, "shell": None, "file": None, "file_contained": None,
+                    "fetch": None, "fetch_allowlist": None, "env_dump": None,
+                })
         shell = SHELL
         aliases = re.findall(r"(?:const|let|var)\s+(\w+)\s*=\s*(?:util\.)?promisify\(\s*(?:\w+\.)?exec\s*\)", text)
         if aliases:
@@ -191,14 +247,20 @@ def main():
             "in front of the transport, anyone who can reach it can call every tool." % len(inventory),
             "Add bearer/OAuth auth to the transport and read the caller from authInfo in each tool.", "CWE-306"))
 
-    write_json(os.path.join(out_dir(project), "mcp-inventory.json"),
-               {"remote_transport": [r[0] for r in remote_files], "tools": inventory})
+    inventory.extend(unresolved)
+    report = {"remote_transport": [r[0] for r in remote_files], "tools": inventory}
+    if unresolved_servers:
+        report["unresolved_servers"] = unresolved_servers
+    write_json(os.path.join(out_dir(project), "mcp-inventory.json"), report)
     if args.out:
         write_json(args.out, findings)
     else:
         print(json.dumps(findings, indent=2))
     print("mcp_inventory: %d tools (%d with auth), %d findings" % (len(inventory), len(with_auth), len(findings)),
           file=sys.stderr)
+    if unresolved:
+        print("mcp_inventory: %d literal declarations have unresolved handlers; inspect manually" % len(unresolved),
+              file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -36,6 +36,79 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(res["decoys_flagged"], [], res)
 
 
+class RawProtocolTest(unittest.TestCase):
+    SERVER = textwrap.dedent("""\
+        export function handle(request) {
+          switch (request.method) {
+            case "tools/list":
+              return {tools: [
+                {name: "echo", description: "Echo a value",
+                 inputSchema: {type: "object", properties: {text: {type: "string"}}}},
+                {"inputSchema": {"type": "object"}, "name": "ping"}
+              ]};
+            case "tools/call":
+              return {content: [{type: "text", text: request.params.arguments.text}]};
+          }
+        }
+        """)
+
+    def audit(self, sources):
+        with tempfile.TemporaryDirectory() as d:
+            for name, src in sources.items():
+                with open(os.path.join(d, name), "w", encoding="utf-8") as fh:
+                    fh.write(src)
+            subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "recon.py"), d],
+                           check=True, capture_output=True, text=True)
+            with open(os.path.join(d, ".security-audit", "recon.json"), encoding="utf-8") as fh:
+                packs = [p["name"] for p in json.load(fh)["packs"]]
+            inventory_run = subprocess.run([sys.executable, SCRIPT, d],
+                                           check=True, capture_output=True, text=True)
+            with open(os.path.join(d, ".security-audit", "mcp-inventory.json"), encoding="utf-8") as fh:
+                inventory = json.load(fh)
+            return packs, inventory, inventory_run
+
+    def test_server_without_sdk_loads_pack_and_lists_literal_tools(self):
+        packs, inventory, result = self.audit({"server.js": self.SERVER})
+        self.assertIn("mcp-server", packs)
+        self.assertEqual(sorted(t["tool"] for t in inventory["tools"]), ["echo", "ping"])
+        self.assertTrue(all(t["auth"] is None for t in inventory["tools"]))
+        self.assertEqual(json.loads(result.stdout), [])
+
+    def test_client_request_does_not_load_server_pack(self):
+        src = 'send({method: "tools/list"}); send({method: "tools/call", params: {name: "echo"}});'
+        packs, inventory, _ = self.audit({"client.js": src})
+        self.assertNotIn("mcp-server", packs)
+        self.assertEqual(inventory["tools"], [])
+
+    def test_no_literal_tools_reports_unknown_inventory(self):
+        src = 'switch (method) { case "tools/list": return getTools(); case "tools/call": return invoke(); }'
+        packs, inventory, result = self.audit({"server.js": src})
+        self.assertIn("mcp-server", packs)
+        self.assertEqual(inventory["tools"], [])
+        self.assertIn("no literal tool declarations", result.stderr)
+        self.assertEqual(inventory["unresolved_servers"], ["server.js"])
+
+    def test_python_protocol_server(self):
+        src = textwrap.dedent("""\
+            def handle(method):
+                if method == "tools/list":
+                    return {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}
+                if method == "tools/call":
+                    return {"content": []}
+            """)
+        packs, inventory, _ = self.audit({"server.py": src})
+        self.assertIn("mcp-server", packs)
+        self.assertEqual([t["tool"] for t in inventory["tools"]], ["echo"])
+
+    def test_protocol_branches_in_separate_files_do_not_load_pack(self):
+        packs, inventory, _ = self.audit({
+            "list.js": 'switch (method) { case "tools/list": return []; }',
+            "call.js": 'switch (method) { case "tools/call": return []; }',
+        })
+        self.assertNotIn("mcp-server", packs)
+        self.assertEqual(inventory["tools"], [])
+
+
 class PythonServerTest(unittest.TestCase):
     def test_fastmcp_tools(self):
         src = textwrap.dedent('''\
